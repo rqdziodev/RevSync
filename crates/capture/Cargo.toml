@@ -1,0 +1,10 @@
+[package]
+name="capture"
+version="1.0.0"
+edition="2024"
+[dependencies]
+anyhow="1"
+windows-capture="2.0.1"
+image="0.25"
+parking_lot="0.12"
+config={path="../config"}

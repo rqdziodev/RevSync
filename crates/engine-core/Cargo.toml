@@ -1,0 +1,13 @@
+[package]
+name="engine-core"
+version="1.0.0"
+edition="2024"
+[dependencies]
+anyhow="1"
+capture={path="../capture"}
+rpm-detector={path="../rpm-detector"}
+audio-engine={path="../audio-engine"}
+config={path="../config"}
+parking_lot="0.12"
+image="0.25"
+tracing="0.1"

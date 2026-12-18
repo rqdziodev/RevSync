@@ -1,0 +1,8 @@
+[package]
+name="rpm-detector"
+version="1.0.0"
+edition="2024"
+[dependencies]
+anyhow="1"
+config={path="../config"}
+image="0.25"

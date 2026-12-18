@@ -1,0 +1,17 @@
+[workspace]
+members=["crates/*"]
+resolver="3"
+[package]
+name="RevSync"
+version="1.0.3"
+edition="2024"
+[dependencies]
+ui={path="crates/ui"}
+[build-dependencies]
+winres="0.1"
+[profile.release]
+opt-level=2
+strip=true
+
+
+

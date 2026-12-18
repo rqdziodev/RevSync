@@ -1,0 +1,10 @@
+[package]
+name="audio-engine"
+version="1.0.0"
+edition="2024"
+[dependencies]
+anyhow="1"
+cpal="0.15"
+symphonia={version="0.5",features=["mp3"]}
+ringbuf="0.4"
+tracing="0.1"
