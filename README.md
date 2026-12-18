@@ -1,41 +1,112 @@
 # RevSync
 
-Natywna aplikacja dla Windows x64. Odczytuje kolorowy wskaźnik z obrazu okna lub monitora przez Windows Graphics Capture. Nie otwiera procesu gry, nie modyfikuje Roblox i nie zapisuje klatek. Po zbudowaniu działa offline.
+**Dźwięk silnika, który podąża za obrotami w grach samochodowych na Robloxie.**
 
-## Uruchomienie
+RevSync obserwuje obrotomierz na ekranie i dopasowuje do niego brzmienie silnika. Kiedy dodajesz gazu, dźwięk staje się wyższy, a po zmianie biegu opada razem z obrotami. Możesz jeździć z wbudowanym dźwiękiem R4 albo wgrać własne nagranie.
 
-Rozpakuj archiwum wydania i uruchom `RevSync.exe`. Po lokalnej kompilacji otwórz `dist\RevSync.exe`. Wymagany jest Windows 10 z obsługą przechwytywania okien przez WGC (zalecany 22H2) lub Windows 11, działający sterownik graficzny i wyjście audio. Uruchom Roblox w oknie lub w trybie bez ramek. Nie minimalizuj gry, bo może przestać odświeżać obraz.
+**Windows 10 i 11 x64** · Bez instalacji · Bez konta · Działa w tle
 
-1. W RevSync otwórz **Kalibracja → Źródło** i wybierz konkretne okno gry. Wybór uruchomi przechwytywanie. Jeśli wybierzesz monitor, przesuń RevSync poza obrotomierz. Windows może zaznaczyć przechwytywane okno ramką. Przy odmowie dostępu sprawdź ustawienia prywatności systemu.
-2. Wybierz **Powiększ i zaznacz**. Przeciągnij ramkę lub kliknij dwa przeciwległe narożniki obrotomierza. Prawy przycisk anuluje rozpoczęte zaznaczenie. Obejmij całą drogę wskaźnika. Dla paska ogranicz tło do minimum. Do zmiany zaznaczenia służy **Zmień obszar**.
-3. Wybierz typ. Paski domyślnie rosną w prawo lub w górę. Dla wskazówki i łuku kliknij **Środek** i zaznacz oś obrotu. Użyj **Minimum** i **Maksimum**, klikając odpowiednie punkty na skali (zielony i pomarańczowy znacznik). Dla łuku klikaj środek grubości segmentu. Domyślnie skala biegnie zgodnie z ruchem zegara. **Odwróć kierunek** zmienia przebieg łuku lub zamienia końce paska.
-4. Wybierz **Kolor** i kliknij widoczne wypełnienie lub wskazówkę. Ustaw rzeczywiste wartości krańcowe RPM. W trybie adaptacyjnym tolerancja reguluje zakres odcieni. Po jego wyłączeniu określa dopuszczalną różnicę w każdym kanale RGB. Większa czułość wymaga mniej zgodnych pikseli. Gdy odczyt skacze, zawęź obszar lub zmniejsz tolerancję. Po zmianie geometrii HUD ponów kalibrację.
-5. Sprawdź odczyt przy różnych obrotach. Wybierz **Zapisz i wróć**. Ustawienia są też zapisywane automatycznie. **Stop** zwalnia źródło i wycisza dźwięk. **Start** łączy ponownie. Jeśli zmienił się tytuł okna, wybierz źródło ponownie.
-6. Zminimalizuj RevSync. Kliknięcie ikony w zasobniku przywraca okno. Zamknięcie okna kończy pracę. Po uruchomieniu programu przechwytywanie wymaga działania użytkownika.
+[Pobieranie](#pobieranie) · [Pierwsza jazda](#pierwsza-jazda) · [Własny dźwięk](#własny-dźwięk) · [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
-## Klasyczny obrotomierz analogowy
+## Pobieranie
 
-Zaznacz całą tarczę, łącznie z osią. W powiększonym widoku wybierz **Tarcza** i **Zamroź obraz**. Zatrzymuje to wyłącznie podgląd. Kliknij oś wskazówki. Program po każdym kliknięciu przejdzie do kolejnego punktu. Kliknij pierwszą i ostatnią kreskę podziałki. Biały łuk powinien przebiegać wzdłuż skali. W razie potrzeby wybierz **Odwróć kierunek**. Przykładowo dla tarczy 0–8 z mnożnikiem ×1000 ustaw 0 i 8000 RPM. Użyj **Kolor**, aby kliknąć środek widocznego ramienia wskazówki. Przy pobieraniu koloru tolerancja poniżej 12 zostanie ustawiona na 45. Każdy punkt można poprawić po wybraniu jego przycisku. Wybierz **Gotowe**, sprawdź zakres RPM i kliknij **Zapisz i wróć**. Program mierzy kąt według równomiernej skali, więc cyfry nie są potrzebne. Same kreski przy brzegu nie wystarczą do wykrycia. Jeżeli wskazówka jest widoczna wyłącznie przy zewnętrznym brzegu, ustaw punkty skrajne bliżej jej toru i sprawdź odczyt.
+1. Na stronie projektu na GitHubie otwórz **Releases** i wybierz najnowsze wydanie.
+2. W sekcji **Assets** pobierz plik z końcówką **`windows-x64.zip`**. Dla wersji 1.0.3 to `RevSync-v1.0.3-windows-x64.zip`.
+3. Rozpakuj ZIP do dowolnego folderu i uruchom **`RevSync.exe`**.
 
-## Półprzezroczysty licznik
+Jeśli w pobranym folderze widzisz `Cargo.toml` i katalog `crates`, masz kod źródłowy. Wróć do **Assets** i wybierz paczkę dla Windows.
 
-Opcja **Półprzezroczysty HUD** w kalibracji i ustawieniach domyślnie działa również przy wczytaniu konfiguracji z wcześniejszych wersji. RevSync porównuje odcień, a dla tarczy także kontrast wskazówki z tłem po obu stronach. WGC przekazuje obraz po połączeniu warstw gry. Całkowicie niewidocznej wskazówki nie da się odzyskać. Jeśli łapane są też fragmenty tła, spróbuj czułości 65–75% i tolerancji 30–45. Możesz wyłączyć tryb adaptacyjny dla jednolitego, nieprzezroczystego wskaźnika.
+## Pierwsza jazda
 
-## Dźwięk
+Uruchom grę w oknie lub w trybie pełnoekranowym bez ramek. Wsiądź do auta i poczekaj, aż pojawi się obrotomierz. Na początek wystarczy wbudowany dźwięk.
 
-W ustawieniach wybierz **Importuj dźwięk** lub upuść plik na okno. Obsługiwane są WAV PCM, MP3 i OGG Vorbis, od 0,1 do 120 sekund, poniżej 100 MB. Dekoder miksuje kanały do mono. Używaj równej próbki bez ciszy i zmiany obrotów. Ustaw RPM odpowiadające nagraniu. **Odsłuch** zapętla próbkę w oryginalnym tempie. Import, odsłuch i usunięcie własnego pliku zatrzymują synchronizację. Wznów ją przyciskiem **Start**.
+1. W RevSync otwórz **Kalibracja → Źródło** i wybierz okno Roblox. Podgląd uruchomi się automatycznie.
+2. Kliknij **Powiększ i zaznacz**. Przeciągnij ramkę wokół całego obrotomierza. Możesz też kliknąć dwa przeciwległe narożniki. Prawy przycisk myszy anuluje rozpoczęte zaznaczenie.
+3. Dopasuj ustawienia do wyglądu licznika. Poniżej znajdziesz instrukcje dla tarczy, paska i łuku.
+4. Sprawdź odczyt na biegu jałowym, a potem lekko dodaj gazu. Jeśli obroty w RevSync rosną i opadają razem ze wskaźnikiem w grze, kliknij **Zapisz i wróć**.
 
-Program przechowuje jedną kopię w `%LOCALAPPDATA%\RevSync\sample.bin` i konfigurację w `settings.json`. Usunięcie własnej próbki przywraca proceduralny dźwięk R4 (3000 RPM). Po zmianie urządzenia wyjściowego zatrzymaj i uruchom synchronizację.
+**Podczas jazdy możesz zminimalizować RevSync.** Kliknij ikonę obok zegara Windows, żeby przywrócić okno. Zostaw grę widoczną, bo po jej zminimalizowaniu obraz może przestać się odświeżać. Przy kolejnym uruchomieniu RevSync wczyta kalibrację. Kliknij **Start**, żeby wznowić synchronizację.
 
-## Diagnostyka i ograniczenia
+### Tarcza ze wskazówką
 
-Pasek i łuk muszą tworzyć w przybliżeniu ciągłe wypełnienie od minimum. Całkowicie pusty pasek, wielokolorowe strefy, zmienny kolor, przezroczysty HUD i inne elementy o tym samym kolorze mogą powodować utratę lub błędny odczyt. Wskaźnik powinien mieć wyraźny kontrast. Przy utracie odczytu ostatnia wartość pozostaje aktywna przez 320 ms. Następnie głośność docelowa spada płynnie do zera przez 280 ms. W diagnostyce licznik zaników oznacza przerwy trwające co najmniej 600 ms. Licznik spóźnionych wywołań audio rośnie, gdy odstęp przekracza dwukrotny czas poprzedniego bufora plus 5 ms. Samo opóźnienie nie potwierdza słyszalnej przerwy. Wiarygodność to miara pokrycia kolorem, nie prawdopodobieństwo poprawności.
+W powiększonym podglądzie wybierz **Tarcza → Zamroź obraz**. Zatrzymasz tylko podgląd. Nie musisz rozpędzać silnika do maksymalnych obrotów.
 
-FPS opisuje klatki odebrane do analizy. Przed wyborem obszaru podgląd pełnego ekranu jest ograniczony do około 12 FPS. Dla wycinka limit dotyczy klatek dostarczanych przez Windows. Czas w diagnostyce obejmuje kopiowanie wycinka i analizę od wejścia do callbacku WGC. Nie obejmuje opóźnienia gry, kompozytora ani buforów urządzenia audio. 60–120 FPS i reakcja poniżej 50 ms są celami do pomiaru na sprzęcie docelowym.
+| Krok | Gdzie kliknąć |
+| --- | --- |
+| **1. Oś** | W punkt, wokół którego obraca się wskazówka. |
+| **2. Początek** | W pierwszą kreskę skali, zwykle przy zerze. |
+| **3. Koniec** | W ostatnią kreskę skali. Czerwone pole może zaczynać się wcześniej. |
+| **4. Kolor** | W środek ramienia wskazówki, z dala od osi i krawędzi. |
 
-## Budowanie
+Biały łuk powinien biec wzdłuż podziałki. Jeśli przechodzi przez pustą część tarczy, kliknij **Odwróć kierunek**. Aby poprawić pojedynczy punkt, wybierz jego przycisk i kliknij ponownie.
 
-Zainstaluj Rust stable x86_64-pc-windows-msvc z rustfmt i Clippy, Visual Studio Build Tools z obsługą C++ dla desktopu oraz Windows SDK z rc.exe i fxc.exe. Pierwsze pobranie zależności Cargo wymaga internetu. W PowerShell w katalogu projektu wykonaj
+Kliknij **Gotowe** i ustaw zakres obrotów. Jeśli na tarczy widzisz skalę **0–8** i oznaczenie **×1000**, ustaw **0–8000 RPM**. RevSync mierzy kąt wskazówki i zakłada równomierną skalę. Same cyfry na wyświetlaczu nie wystarczą.
+
+### Pasek lub łuk
+
+Wróć z powiększonego widoku do **Kalibracji** i wybierz typ wskaźnika.
+
+| Typ | Jak ustawić |
+| --- | --- |
+| **Poziomy** lub **Pionowy** | Obejmij cały pasek z jak najmniejszą ilością tła. Ustaw **Minimum** i **Maksimum** na jego końcach. |
+| **Łuk** | Zaznacz **Środek** okręgu, a potem początek i koniec łuku. Klikaj w połowie grubości wypełnienia. |
+
+Wybierz **Kolor** i kliknij wypełniony fragment. Ustaw zakres RPM. Jeśli wskazanie maleje podczas dodawania gazu, użyj **Odwróć kierunek**.
+
+## Własny dźwięk
+
+Najlepiej sprawdza się nagranie silnika pracującego na stałych obrotach, bez ciszy na początku i końcu. RevSync zapętla nagranie, więc każdą zmianę biegu nagraną w pliku usłyszysz przy każdym powtórzeniu.
+
+1. Wybierz **Ustawienia → Importuj dźwięk** lub przeciągnij plik na okno RevSync.
+2. Kliknij **Odsłuch**, żeby sprawdzić brzmienie pętli w oryginalnym tempie.
+3. Ustaw **Próbka · RPM** zgodnie z obrotami silnika na nagraniu. Jeśli silnik pracował przy 3000 RPM, ustaw **3000**.
+4. Zakończ odsłuch i kliknij **Start**.
+
+Obsługiwane formaty to **WAV PCM, MP3 i OGG Vorbis**. Nagranie może trwać od 0,1 do 120 sekund i musi mieć mniej niż 100 MB.
+
+RevSync przechowuje lokalną kopię jednego nagrania. Kolejny import zastąpi poprzednią kopię. **Usuń własny dźwięk** przywraca wbudowany silnik R4. Oryginalny plik pozostaje na dysku.
+
+## Rozwiązywanie problemów
+
+| Co się dzieje | Co sprawdzić |
+| --- | --- |
+| **Brak obrazu** | Przywróć okno gry i wybierz je ponownie w **Kalibracja → Źródło**. Sprawdź uprawnienia przechwytywania w Windows. Możesz też wybrać monitor. |
+| **Brak odczytu RPM** | Otwórz **Diagnostykę**. Sprawdź, czy widać cały ruch wskaźnika. Po zmianie rozdzielczości lub układu licznika użyj **Zmień obszar**. |
+| **Obroty skaczą, gdy zmienia się tło** | Włącz **Półprzezroczysty HUD**. Zacznij od czułości **65–75%** i tolerancji **30–45**. Pobierz kolor z wnętrza wskazówki. |
+| **Dźwięk przerywa** | Włącz **Odsłuch**. Jeśli pętla brzmi płynnie, sprawdź podczas jazdy licznik **Zaniki sygnału** w diagnostyce. Jeśli rośnie, popraw zaznaczenie i kolor. |
+| **Dźwięk reaguje za wolno** | Zmniejsz **Wygładzanie** na pulpicie. Gdy dźwięk drży przy stałych obrotach, zwiększ je o kilka milisekund. |
+| **Po zmianie słuchawek nic nie słychać** | Sprawdź wyjście audio w Windows, a następnie kliknij **Stop** i **Start**. |
+| **Słychać dwa silniki** | RevSync odtwarza dźwięk niezależnie od gry. Jeśli gra na to pozwala, ścisz jej własny silnik. |
+
+### Jak działa półprzezroczysty HUD?
+
+Ta opcja jest domyślnie włączona. RevSync porównuje odcienie, a przy tarczy sprawdza też kontrast wskazówki z tłem po obu stronach. Jeśli wskazówka całkowicie zleje się z tłem, odczyt może zaniknąć. Przy krótkiej przerwie program podtrzymuje ostatnią wartość przez 320 ms, a następnie płynnie wycisza dźwięk przez 280 ms.
+
+<details>
+<summary>Jak czytać diagnostykę?</summary>
+
+- **Surowe RPM** pokazuje wynik analizy obrazu. **Wygładzone RPM** steruje odtwarzaniem.
+- **Wiarygodność** opisuje dopasowanie pikseli do wskaźnika. Nie jest procentową gwarancją poprawności.
+- **Zaniki sygnału** liczą przerwy w odczycie trwające co najmniej 600 ms.
+- **Spóźnione wywołania audio** pomagają odróżnić problem z obsługą urządzenia od utraty obrazu. Pojedyncze opóźnienie może być niesłyszalne.
+- **FPS** dotyczy klatek analizowanych przez RevSync. Czas analizy obejmuje pobranie wycinka i obliczenia, bez opóźnienia gry i urządzenia audio.
+
+</details>
+
+## Prywatność
+
+RevSync korzysta z mechanizmu przechwytywania obrazu w Windows. Po zaznaczeniu obrotomierza analizuje wybrany fragment obrazu. Nie zapisuje nagrań, nie przesyła obrazu do internetu, nie odczytuje pamięci Roblox i nie modyfikuje plików gry.
+
+Ustawienia i kopia własnego dźwięku znajdują się w `%LOCALAPPDATA%\RevSync`. Aby otworzyć ten folder, wklej ścieżkę w pasek adresu Eksploratora plików.
+
+## Budowanie ze źródeł
+
+<details>
+<summary>Instrukcja dla programistów i tworzenie paczki ZIP</summary>
+
+Projekt korzysta z Rust i GPUI. Przygotuj Rust stable dla `x86_64-pc-windows-msvc` z rustfmt i Clippy, Visual Studio Build Tools z obsługą aplikacji klasycznych w C++ oraz Windows SDK z `rc.exe` i `fxc.exe`. Pierwsze pobranie zależności Cargo wymaga internetu.
+
+W PowerShell, w katalogu z głównym plikiem `Cargo.toml`, uruchom
 
 ```powershell
 cargo fmt --all --check
@@ -44,24 +115,18 @@ cargo test --locked --workspace --release
 .\scripts\build.ps1
 ```
 
-Skrypt kopiuje plik z osadzoną ikoną do `dist\RevSync.exe`. Dystrybucja nie wymaga Rust ani osobnych zasobów audio. Dodatkowe testy sprzętowe uruchamia się przez `cargo test --release --workspace -- --ignored --nocapture` przy otwartym oknie RevSync i dostępnym wyjściu dźwiękowym. Test okna pobiera wycinek samego RevSync. Test audio wysyła ciszę.
-
-## Wydanie na GitHub
-
-W katalogu z głównym plikiem `Cargo.toml` uruchom w PowerShell
+Skrypt zapisze program w `dist\RevSync.exe`. Aby zbudować program i spakować go z README do archiwum dla Windows, uruchom
 
 ```powershell
 .\scripts\release.ps1
 ```
 
-Skrypt odczytuje wersję z głównego manifestu, buduje zoptymalizowany plik EXE i tworzy w `dist` archiwum z programem i instrukcją. Dla wersji 1.0.3 wynikiem jest `dist\RevSync-v1.0.3-windows-x64.zip`.
+Archiwum znajdziesz w `dist`. Skrypt pobiera numer wersji z głównego manifestu i nie publikuje plików w sieci.
 
-Do repozytorium dodaj rozpakowane źródła razem z `Cargo.lock` i `.gitignore`. W katalogu głównym repozytorium powinny znajdować się `Cargo.toml` i `README.md`. Do wydania o tagu `v1.0.3` dołącz ZIP dla Windows. Skrypt nie publikuje plików w sieci.
+Dodatkowe testy sprzętowe wymagają otwartego okna RevSync i dostępnego wyjścia audio. Test obrazu pobiera wycinek okna RevSync, a test audio wysyła ciszę.
 
-## Moduły
+```powershell
+cargo test --release --workspace -- --ignored --nocapture
+```
 
-- **capture** obsługuje WGC i pojedynczy wymieniany bufor najnowszej klatki.
-- **rpm-detector** próbkuje przekroje pasków, promienie i łuki. Filtr uwzględnia odstęp między klatkami, potwierdza duże skoki i szybciej reaguje na spadki.
-- **engine-core** steruje sesją, analizą, importem oraz zapisem ustawień.
-- **audio-engine** dekoduje próbki i przez ringbuf przekazuje parametry do callbacku CPAL. Szybkość wynosi RPM / RPM próbki w zadanych granicach.
-- **config** waliduje i zapisuje JSON. **ui** odpowiada za GPUI i zasobnik.
+</details>
