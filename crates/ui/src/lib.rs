@@ -138,6 +138,33 @@ fn drag_in_both_directions() {
     assert_eq!(selection(a, b), selection(b, a));
     assert_eq!(selection(a, a), None);
 }
+fn hud_status(s: &Settings, st: &Stats) -> &'static str {
+    if !s.guard {
+        "Kontrola wyłączona"
+    } else if !st.active {
+        "Nieaktywna"
+    } else {
+        match st.visible {
+            Some(true) => "Licznik widoczny",
+            Some(false) => "Licznik niewidoczny",
+            None => "Brak potwierdzenia licznika",
+        }
+    }
+}
+fn camera_status(s: &Settings, st: &Stats) -> &'static str {
+    if s.cabin_mix == 0. {
+        return "Efekt wyłączony";
+    }
+    match (&s.outside, &s.inside) {
+        (None, None) => "Brak wzorców",
+        (Some(_), None) => "Brakuje widoku z kabiny",
+        (None, Some(_)) => "Brakuje widoku z zewnątrz",
+        (Some(a), Some(b)) if engine_core::distance(a, b) < 10. => "Widoki zbyt podobne · powtórz",
+        _ if st.cabin => "Kabina",
+        _ if st.camera_score.is_some_and(|score| score < -0.12) => "Na zewnątrz",
+        _ => "Oczekiwanie na rozpoznanie",
+    }
+}
 struct View {
     expanded: bool,
     frozen: bool,
@@ -249,7 +276,11 @@ impl View {
             cx.notify();
             return;
         }
-        let next = st.preview.filter(|_| matches!(tab, 1 | 3));
+        let next = if tab == 4 {
+            st.scene.map(|(_, image)| image)
+        } else {
+            st.preview.filter(|_| matches!(tab, 1 | 3))
+        };
         if self
             .preview
             .as_ref()
@@ -404,6 +435,9 @@ impl View {
                     if cfg.source != name {
                         cfg.source = name.clone();
                         cfg.roi = None;
+                        cfg.inside = None;
+                        cfg.outside = None;
+                        cfg.hud = None;
                         v.corner = None;
                     }
                     cfg.tab = 1;
@@ -432,6 +466,7 @@ impl View {
             if let Some(first) = self.corner {
                 if let Some(rect) = selection(first, p) {
                     s.roi = Some(rect);
+                    s.hud = None;
                     self.corner = None;
                     self.hover = None;
                     self.tool = if matches!(s.mode, Mode::Needle | Mode::Arc) {
@@ -706,7 +741,11 @@ impl View {
         d
     }
     fn clear_area(&mut self) {
-        self.engine.settings.lock().roi = None;
+        {
+            let mut s = self.engine.settings.lock();
+            s.roi = None;
+            s.hud = None;
+        }
         self.corner = None;
         self.hover = None;
         self.sample = None;
@@ -798,6 +837,36 @@ impl View {
     }
     fn calibration(&self, s: &Settings, st: &Stats, w: &Window, cx: &Context<Self>) -> Div {
         let mut d = panel().child(self.source(s, cx));
+        if s.roi.is_some() {
+            let mut options = row().child(label(hud_status(s, st)));
+            if st.active
+                && !self.waiting
+                && let Some((data, _)) = &self.preview
+                && (self.frozen
+                    || st
+                        .preview
+                        .as_ref()
+                        .is_some_and(|p| p.dimensions() == data.dimensions()))
+            {
+                let template = engine_core::edges(data);
+                if engine_core::usable(&template) {
+                    options =
+                        options.child(Self::button(cx, "Zapamiętaj licznik", false, move |v| {
+                            let mut s = v.engine.settings.lock();
+                            s.guard = true;
+                            s.hud = Some(template.clone());
+                        }));
+                } else {
+                    options = options.child(label("Za mało stałych krawędzi do zapisania wzorca."));
+                }
+            }
+            if s.hud.is_some() {
+                options = options.child(Self::button(cx, "Usuń wzorzec", false, |v| {
+                    v.engine.settings.lock().hud = None
+                }));
+            }
+            d = d.child(options);
+        }
         if st.active && self.preview.is_some() {
             d = d.child(
                 row()
@@ -915,6 +984,74 @@ impl View {
         }
         d
     }
+    fn driving(&self, s: &Settings, st: &Stats, cx: &Context<Self>) -> Div {
+        let mut d=panel().child(h_flex().justify_between().child("Zmiana biegu").child(label(format!("Wykryte zmiany   {}",st.shifts))))
+            .child(Self::slider(cx,"Przetrzymanie obrotów · ms",s.hold_ms,(0.,220.,5.),|s,n|s.hold_ms=n))
+            .child(label("Przy szybkim spadku RPM dźwięk przez chwilę utrzymuje poprzednie obroty. Ustaw 0, aby wyłączyć."))
+            .child(div().h(px(1.)).bg(rgb(LINE)))
+            .child(h_flex().justify_between().child("Brzmienie w kabinie").child(label(camera_status(s,st))))
+            .child(label("Ustaw podgląd na wysokości deski rozdzielczej. Zapamiętaj oba widoki w tym samym miejscu, najlepiej na postoju."))
+            .child(row().child(Self::slider(cx,"Położenie kadru · %",s.camera_y,(15.,89.,1.),|s,n|{
+                if s.camera_y!=n{s.camera_y=n;s.inside=None;s.outside=None;}
+            })).child(Self::slider(cx,"Tłumienie w kabinie · %",s.cabin_mix,(0.,100.,1.),|s,n|s.cabin_mix=n)));
+        let mut choices = row();
+        if let Some((y, _)) = &st.scene
+            && *y == s.camera_y
+            && let Some((data, render)) = &self.preview
+            && data.dimensions() == (128, 48)
+        {
+            d = d.child(
+                h_flex()
+                    .justify_center()
+                    .rounded_lg()
+                    .bg(rgb(0x0b0e12))
+                    .child(img(render.clone()).w(px(416.)).h(px(156.))),
+            );
+            for (inside, name) in [
+                (false, "Zapamiętaj z zewnątrz"),
+                (true, "Zapamiętaj z kabiny"),
+            ] {
+                let sample = engine_core::features(data);
+                choices = choices.child(Self::button(
+                    cx,
+                    name,
+                    if inside {
+                        s.inside.is_some()
+                    } else {
+                        s.outside.is_some()
+                    },
+                    move |v| {
+                        let mut cfg = v.engine.settings.lock();
+                        if inside {
+                            cfg.inside = Some(sample.clone())
+                        } else {
+                            cfg.outside = Some(sample.clone())
+                        }
+                    },
+                ));
+            }
+        } else {
+            d = d.child(label(if s.roi.is_none() {
+                "Najpierw zaznacz obrotomierz w Kalibracji."
+            } else if !st.active {
+                "Kliknij Start, aby włączyć podgląd kamery."
+            } else {
+                "Oczekiwanie na obraz kamery…"
+            }));
+        }
+        if s.inside.is_some() || s.outside.is_some() {
+            choices = choices.child(Self::button(cx, "Wyczyść widoki", false, |v| {
+                let mut s = v.engine.settings.lock();
+                s.inside = None;
+                s.outside = None;
+            }))
+        }
+        d.child(choices).child(label("Zmiana położenia kadru usuwa oba wzorce. Po wyjściu z zakładki podgląd znika, a rozpoznawanie działa w tle."))
+        .child(div().h(px(1.)).bg(rgb(LINE)))
+        .child(row().child(Self::button(cx,if s.guard{"✓  Kontrola licznika"}else{"Kontrola licznika"},s.guard,|v|{let mut s=v.engine.settings.lock();s.guard = !s.guard;}))
+        .child(label(hud_status(s,st))))
+        .child(label("Stałe elementy tarczy są rozpoznawane automatycznie. W Kalibracji możesz zapisać wzorzec widocznego licznika."))
+    }
     fn preferences(&self, s: &Settings, st: &Stats, cx: &Context<Self>) -> Div {
         panel()
             .child(self.source(s, cx))
@@ -1024,6 +1161,10 @@ impl Render for View {
             "Oczekiwanie na obraz"
         } else if s.roi.is_none() {
             "Wybierz obszar"
+        } else if st.visible == Some(false) {
+            "Licznik niewidoczny"
+        } else if st.shifting {
+            "Zmiana biegu"
         } else if st.reading.is_none() {
             "Brak odczytu"
         } else if st.age_ms.is_some_and(|age| age > 320) {
@@ -1091,7 +1232,7 @@ impl Render for View {
                     )),
             );
         let mut nav = h_flex().gap_2().border_b_1().border_color(rgb(LINE));
-        for (i, name) in ["Pulpit", "Kalibracja", "Ustawienia", "Diagnostyka"]
+        for (i, name) in ["Pulpit", "Kalibracja", "Ustawienia", "Diagnostyka", "Jazda"]
             .into_iter()
             .enumerate()
         {
@@ -1127,6 +1268,7 @@ impl Render for View {
         }
         let content = match s.tab {
             1 => self.calibration(&s, &st, w, cx),
+            4 => self.driving(&s, &st, cx),
             2 => self.preferences(&s, &st, cx),
             3 => {
                 let info=st.reading.map_or("Brak wiarygodnego pomiaru".into(),|r|format!("Pozycja {:.1}%    ·    Surowe {:.0} RPM    ·    Wygładzone {:.0} RPM    ·    Wiarygodność {:.1}%",r.pos*100.,r.raw,r.rpm,r.confidence*100.));
@@ -1136,7 +1278,18 @@ impl Render for View {
                 } else {
                     p = p.child("Najpierw zaznacz obszar w kalibracji.");
                 }
-                p = p.child(info);
+                p = p.child(info).child(label(format!(
+                    "{}    ·    {}    ·    Zmiany biegów   {}",
+                    hud_status(&s, &st),
+                    camera_status(&s, &st),
+                    st.shifts
+                )));
+                if let Some(score) = st.hud_score {
+                    p = p.child(label(format!(
+                        "Zgodność krawędzi licznika   {:.0}%",
+                        100. * score.max(0.)
+                    )))
+                }
                 if st.active {
                     p=p.child(label(format!("Od ostatniego odczytu   {}     ·     Zaniki sygnału   {}     ·     Spóźnione wywołania audio   {}",st.age_ms.map_or("—".into(),|ms|format!("{ms} ms")),st.losses,st.late_audio)));
                 }
@@ -1172,7 +1325,11 @@ impl Render for View {
                             .child(label(if s.source.is_empty() {
                                 "Wybierz okno gry w zakładce Kalibracja".to_string()
                             } else {
-                                s.source.clone()
+                                if st.cabin {
+                                    format!("{}   ·   Kabina", s.source)
+                                } else {
+                                    s.source.clone()
+                                }
                             }))
                             .child(
                                 h_flex()

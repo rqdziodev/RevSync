@@ -32,6 +32,13 @@ pub struct Settings {
     pub fps: f32,
     pub audio: Option<String>,
     pub tab: usize,
+    pub hold_ms: f32,
+    pub cabin_mix: f32,
+    pub camera_y: f32,
+    pub outside: Option<Vec<f32>>,
+    pub inside: Option<Vec<f32>>,
+    pub hud: Option<Vec<i8>>,
+    pub guard: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -57,6 +64,13 @@ impl Default for Settings {
             fps: 90.,
             audio: None,
             tab: 0,
+            hold_ms: 95.,
+            cabin_mix: 80.,
+            camera_y: 74.,
+            outside: None,
+            inside: None,
+            hud: None,
+            guard: true,
         }
     }
 }
@@ -81,7 +95,18 @@ impl Settings {
             && self.low >= 0.05
             && self.high >= self.low
             && self.high <= 8.
-            && self.tab < 4
+            && self.tab < 5
+            && (0.0..=220.).contains(&self.hold_ms)
+            && (0.0..=100.).contains(&self.cabin_mix)
+            && (15.0..=89.).contains(&self.camera_y)
+            && self
+                .hud
+                .as_ref()
+                .is_none_or(|v| v.len() == 768 && v.iter().all(|x| (-1..=1).contains(x)))
+            && [&self.outside, &self.inside]
+                .into_iter()
+                .flatten()
+                .all(|v| v.len() == 96 && v.iter().all(|x| x.abs() < 512.))
             && (1.0..=240.).contains(&self.fps)
             && [self.volume, self.sensitivity, self.smooth]
                 .iter()

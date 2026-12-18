@@ -165,11 +165,14 @@ pub struct Meter {
 }
 pub struct Output {
     _stream: cpal::Stream,
-    tx: HeapProd<(f32, f32)>,
+    tx: HeapProd<(f32, f32, f32)>,
 }
 impl Output {
     pub fn set(&mut self, rate: f32, gain: f32) {
-        let _ = self.tx.try_push((rate, gain));
+        self.drive(rate, gain, 0.);
+    }
+    pub fn drive(&mut self, rate: f32, gain: f32, cabin: f32) {
+        let _ = self.tx.try_push((rate, gain, cabin));
     }
     pub fn open(clip: Arc<Clip>, meter: Arc<Meter>) -> Result<Self> {
         let dev = cpal::default_host()
@@ -211,7 +214,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
     dev: &cpal::Device,
     cfg: &cpal::StreamConfig,
     clip: Arc<Clip>,
-    mut rx: HeapCons<(f32, f32)>,
+    mut rx: HeapCons<(f32, f32, f32)>,
     meter: Arc<Meter>,
 ) -> Result<cpal::Stream> {
     let hz = cfg.sample_rate.0 as f32;
@@ -219,7 +222,8 @@ fn stream<T: SizedSample + FromSample<f32>>(
     let ratio = clip.hz as f64 / hz as f64;
     let mut player = Player::new(clip);
     let (mut rate, mut gain) = (1f32, 0f32);
-    let mut target = (1., 0.);
+    let mut target = (1., 0., 0.);
+    let mut interior = Interior::new(hz);
     let err = meter.clone();
     let mut age = 0usize;
     let mut previous: Option<(cpal::StreamInstant, f64)> = None;
@@ -252,6 +256,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
                 } else {
                     0.
                 };
+                let value = interior.apply(value, target.2);
                 frame.fill(T::from_sample(value.clamp(-1., 1.)));
             }
             meter
@@ -328,4 +333,43 @@ fn loop_preserves_tone() {
         assert!((value - prev).abs() < 0.025);
         prev = value;
     }
+}
+
+struct Interior {
+    mix: f32,
+    low: f32,
+    body: f32,
+    alpha: f32,
+    ramp: f32,
+}
+impl Interior {
+    fn new(hz: f32) -> Self {
+        Self {
+            mix: 0.,
+            low: 0.,
+            body: 0.,
+            alpha: 1. - (-std::f32::consts::TAU * 1350. / hz).exp(),
+            ramp: 14. / hz,
+        }
+    }
+    fn apply(&mut self, x: f32, target: f32) -> f32 {
+        self.mix += (target - self.mix) * self.ramp;
+        self.low += (x - self.low) * self.alpha;
+        self.body += (self.low - self.body) * self.alpha;
+        x + (self.body * 0.79 - x) * self.mix
+    }
+}
+#[test]
+fn cabin_attenuates_highs_and_bypasses_cleanly() {
+    let mut filter = Interior::new(48000.);
+    assert_eq!(filter.apply(0.7, 0.), 0.7);
+    for _ in 0..48000 {
+        filter.apply(1., 1.);
+    }
+    assert!((filter.body - 1.).abs() < 0.001);
+    for _ in 0..500 {
+        filter.apply(-1., 1.);
+        filter.apply(1., 1.);
+    }
+    assert!(filter.apply(-1., 1.).abs() < 0.03);
 }

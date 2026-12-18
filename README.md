@@ -1,19 +1,17 @@
 # RevSync
 
-## WSPÓŁTWORZONE Z CHATGPT/CODEX
-
 **Dźwięk silnika, który podąża za obrotami w grach samochodowych na Robloxie.**
 
 RevSync obserwuje obrotomierz na ekranie i dopasowuje do niego brzmienie silnika. Kiedy dodajesz gazu, dźwięk staje się wyższy, a po zmianie biegu opada razem z obrotami. Możesz jeździć z wbudowanym dźwiękiem R4 albo wgrać własne nagranie.
 
 **Windows 10 i 11 x64** · Bez instalacji · Bez konta · Działa w tle
 
-[Pobieranie](#pobieranie) · [Pierwsza jazda](#pierwsza-jazda) · [Własny dźwięk](#własny-dźwięk) · [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+[Pobieranie](#pobieranie) · [Pierwsza jazda](#pierwsza-jazda) · [Jazda](#jazda) · [Własny dźwięk](#własny-dźwięk) · [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Pobieranie
 
 1. Na stronie projektu na GitHubie otwórz **Releases** i wybierz najnowsze wydanie.
-2. W sekcji **Assets** pobierz plik z końcówką **`windows-x64.zip`**. Dla wersji 1.0.3 to `RevSync-v1.0.3-windows-x64.zip`.
+2. W sekcji **Assets** pobierz plik z końcówką **`windows-x64.zip`**. Dla wersji 1.1.0 to `RevSync-v1.1.0-windows-x64.zip`.
 3. Rozpakuj ZIP do dowolnego folderu i uruchom **`RevSync.exe`**.
 
 Jeśli w pobranym folderze widzisz `Cargo.toml` i katalog `crates`, masz kod źródłowy. Wróć do **Assets** i wybierz paczkę dla Windows.
@@ -55,6 +53,31 @@ Wróć z powiększonego widoku do **Kalibracji** i wybierz typ wskaźnika.
 
 Wybierz **Kolor** i kliknij wypełniony fragment. Ustaw zakres RPM. Jeśli wskazanie maleje podczas dodawania gazu, użyj **Odwróć kierunek**.
 
+## Jazda
+
+### Zmiana biegu
+
+Kiedy obroty szybko spadają, np. z 7000 do 4500 RPM, RevSync na moment utrzymuje poprzednią wysokość dźwięku, a potem płynnie przechodzi do nowej. Na pulpicie nadal widzisz aktualny odczyt. W **Jazda → Przetrzymanie obrotów** wybierz od 0 do 220 ms. Domyślna wartość to 95 ms, a 0 wyłącza efekt. Przejście po przetrzymaniu trwa 70 ms.
+
+Program wnioskuje o zmianie biegu z kilku kolejnych pomiarów. Nie zna numeru biegu. Bardzo gwałtowne hamowanie lub skok błędnego odczytu mogą przypominać zmianę biegu.
+
+### Dźwięk w kabinie
+
+Najpierw skalibruj licznik i uruchom przechwytywanie. Zatrzymaj samochód w grze, najlepiej w miejscu o równym oświetleniu. Wejdź w **Jazda**.
+
+1. Włącz w grze kamerę z wnętrza. Ustaw **Położenie kadru** tak, aby w podglądzie było widać kierownicę lub deskę rozdzielczą. Unikaj fragmentów z samą drogą.
+2. Kliknij **Zapamiętaj z kabiny**. Przełącz kamerę w grze na widok z zewnątrz. Gdy zobaczysz go w podglądzie, kliknij **Zapamiętaj z zewnątrz**.
+3. Zmień kilka razy widok w grze. Po trzech zgodnych odczytach RevSync zmieni brzmienie. W kabinie dźwięk jest trochę cichszy, a wysokie częstotliwości łagodniejsze.
+4. Dopasuj **Tłumienie w kabinie**. Wartość 0 wyłącza efekt. **Wyczyść widoki** usuwa oba wzorce. Zmiana położenia kadru też je usuwa.
+
+Wzorce są wspólne dla jednego auta i układu kamery. Po zmianie pojazdu lub pola widzenia warto zapamiętać je ponownie. Zmienne oświetlenie, inna perspektywa lub zasłonięcie deski mogą utrudnić rozpoznanie. Jeśli licznik w kabinie znika albo przenosi się w inne miejsce, RevSync traci źródło RPM i wycisza silnik.
+
+### Czy licznik nadal jest widoczny?
+
+Opcja **Jazda → Kontrola licznika** domyślnie działa automatycznie. RevSync szuka stałych krawędzi w obszarze obrotomierza. Jeśli detektor myli tło z tarczą, przy widocznym liczniku kliknij **Kalibracja → Zapamiętaj licznik**. Wzorzec zostanie zachowany na następne uruchomienie. **Usuń wzorzec** przywraca automatyczne uczenie.
+
+Po kilku kolejnych niedopasowaniach zobaczysz **Licznik niewidoczny** i dźwięk szybciej wygaśnie. Po powrocie licznika i wiarygodnych RPM synchronizacja wznowi się sama. Gdy nie ma wystarczająco dużo stałych detali, program polega na odczycie wskaźnika. Dla prostego paska bez ramki możesz wyłączyć kontrolę w zakładce **Jazda**.
+
 ## Własny dźwięk
 
 Najlepiej sprawdza się nagranie silnika pracującego na stałych obrotach, bez ciszy na początku i końcu. RevSync zapętla nagranie, więc każdą zmianę biegu nagraną w pliku usłyszysz przy każdym powtórzeniu.
@@ -89,7 +112,7 @@ Ta opcja jest domyślnie włączona. RevSync porównuje odcienie, a przy tarczy 
 
 - **Surowe RPM** pokazuje wynik analizy obrazu. **Wygładzone RPM** steruje odtwarzaniem.
 - **Wiarygodność** opisuje dopasowanie pikseli do wskaźnika. Nie jest procentową gwarancją poprawności.
-- **Zaniki sygnału** liczą przerwy w odczycie trwające co najmniej 600 ms.
+- **Zaniki sygnału** liczą utraty odczytu prowadzące do wyciszenia. Przy rozpoznanym zniknięciu licznika wyciszenie następuje szybciej.
 - **Spóźnione wywołania audio** pomagają odróżnić problem z obsługą urządzenia od utraty obrazu. Pojedyncze opóźnienie może być niesłyszalne.
 - **FPS** dotyczy klatek analizowanych przez RevSync. Czas analizy obejmuje pobranie wycinka i obliczenia, bez opóźnienia gry i urządzenia audio.
 
@@ -97,7 +120,7 @@ Ta opcja jest domyślnie włączona. RevSync porównuje odcienie, a przy tarczy 
 
 ## Prywatność
 
-RevSync korzysta z mechanizmu przechwytywania obrazu w Windows. Po zaznaczeniu obrotomierza analizuje wybrany fragment obrazu. Nie zapisuje nagrań, nie przesyła obrazu do internetu, nie odczytuje pamięci Roblox i nie modyfikuje plików gry.
+RevSync korzysta z mechanizmu przechwytywania obrazu w Windows. Do odczytu RPM używa obszaru obrotomierza. W zakładce **Jazda** i podczas rozpoznawania kabiny pobiera dodatkowo środkowy wycinek na wybranej wysokości, maksymalnie około 7 razy na sekundę. W konfiguracji przechowuje liczbowe cechy kolorów, jasności i krawędzi. Nie zapisuje nagrań, nie przesyła obrazu do internetu, nie odczytuje pamięci Roblox i nie modyfikuje plików gry.
 
 Ustawienia i kopia własnego dźwięku znajdują się w `%LOCALAPPDATA%\RevSync`. Aby otworzyć ten folder, wklej ścieżkę w pasek adresu Eksploratora plików.
 
@@ -132,3 +155,5 @@ cargo test --release --workspace -- --ignored --nocapture
 ```
 
 </details>
+
+

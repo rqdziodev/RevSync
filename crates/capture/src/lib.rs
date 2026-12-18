@@ -51,6 +51,7 @@ pub fn sources() -> Vec<String> {
 }
 pub struct Shot {
     pub image: RgbaImage,
+    pub scene: Option<(f32, RgbaImage)>,
     pub time: Instant,
     pub size: (u32, u32),
     pub roi: Option<[f32; 4]>,
@@ -68,6 +69,7 @@ pub struct Feed {
 pub struct Handler {
     feed: Feed,
     deadline: Option<Instant>,
+    scene_time: Option<Instant>,
 }
 impl GraphicsCaptureApiHandler for Handler {
     type Flags = Feed;
@@ -76,6 +78,7 @@ impl GraphicsCaptureApiHandler for Handler {
         Ok(Self {
             feed: ctx.flags,
             deadline: None,
+            scene_time: None,
         })
     }
     fn on_frame_arrived(
@@ -84,9 +87,14 @@ impl GraphicsCaptureApiHandler for Handler {
         _: InternalCaptureControl,
     ) -> anyhow::Result<()> {
         let now = Instant::now();
-        let (roi, fps) = {
+        let (roi, fps, camera_y, sample_view) = {
             let s = self.feed.settings.lock();
-            (s.roi, s.fps)
+            (
+                s.roi,
+                s.fps,
+                s.camera_y,
+                s.tab == 4 || (s.inside.is_some() && s.outside.is_some() && s.cabin_mix > 0.),
+            )
         };
         let interval = Duration::from_secs_f32(1.0 / if roi.is_some() { fps } else { 12. });
         let deadline = self.deadline.unwrap_or(now);
@@ -111,6 +119,19 @@ impl GraphicsCaptureApiHandler for Handler {
         if a <= x || b <= y {
             return Ok(());
         }
+        // A separate low-frequency crop keeps camera recognition off the RPM path
+        // on most frames. Failure here must not interrupt the tachometer.
+        let scene = if sample_view
+            && roi.is_some()
+            && self
+                .scene_time
+                .is_none_or(|t| now - t >= Duration::from_millis(150))
+        {
+            self.scene_time = Some(now);
+            scene_crop(frame, w, h, camera_y).map(|p| (camera_y, p))
+        } else {
+            None
+        };
         let mut buf = frame.buffer_crop(x, y, a, b)?;
         let pitch = buf.row_pitch() as usize;
         let width = (a - x) as usize * 4;
@@ -129,6 +150,7 @@ impl GraphicsCaptureApiHandler for Handler {
             if let Some(old) = slot.latest.replace(Shot {
                 image,
                 time: now,
+                scene,
                 size: (w, h),
                 roi,
             }) {
@@ -139,6 +161,21 @@ impl GraphicsCaptureApiHandler for Handler {
         }
         Ok(())
     }
+}
+fn scene_crop(frame: &mut Frame, w: u32, h: u32, percent: f32) -> Option<RgbaImage> {
+    let y = (h as f32 * percent / 100.) as u32;
+    let (left, right, top, bottom) = (w * 28 / 100, w * 72 / 100, y - h / 10, y + h / 10);
+    if right - left < 128 || bottom - top < 48 {
+        return None;
+    }
+    let mut buffer = frame.buffer_crop(left, top, right, bottom).ok()?;
+    let pitch = buffer.row_pitch() as usize;
+    let bytes = buffer.as_raw_buffer();
+    Some(RgbaImage::from_fn(128, 48, |x, y| {
+        let i = ((2 * y + 1) * (bottom - top) / 96) as usize * pitch
+            + ((2 * x + 1) * (right - left) / 256) as usize * 4;
+        image::Rgba([bytes[i], bytes[i + 1], bytes[i + 2], 255])
+    }))
 }
 pub type Control = CaptureControl<Handler, anyhow::Error>;
 pub fn open(name: &str, feed: Feed) -> anyhow::Result<Control> {
@@ -182,6 +219,7 @@ fn live_window() {
         wake,
         settings: Arc::new(Mutex::new(config::Settings {
             roi: Some([0.1, 0.1, 0.9, 0.9]),
+            tab: 4,
             ..Default::default()
         })),
     };
@@ -202,5 +240,6 @@ fn live_window() {
     let frame = slot.lock().latest.take().unwrap();
     println!("WGC {:?} -> {:?}", frame.size, frame.image.dimensions());
     assert!(frame.image.width() < frame.size.0);
+    assert_eq!(frame.scene.unwrap().1.dimensions(), (128, 48));
     assert!(frame.image.pixels().any(|p| p[1] > 100));
 }

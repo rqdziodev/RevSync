@@ -1,8 +1,11 @@
+mod driving;
 use anyhow::Result;
 use audio_engine::{Clip, Meter, Output};
 pub use capture::sources;
 use capture::{Feed, Slot};
 use config::{Settings, dir};
+use driving::{Camera, Shift, Visibility};
+pub use driving::{distance, edges, features, usable};
 use parking_lot::Mutex;
 use rpm_detector::{Filter, Reading};
 use std::{
@@ -15,6 +18,13 @@ use std::{
 #[derive(Default, Clone)]
 pub struct Stats {
     pub active: bool,
+    pub shifting: bool,
+    pub shifts: u32,
+    pub cabin: bool,
+    pub camera_score: Option<f32>,
+    pub scene: Option<(f32, Arc<image::RgbaImage>)>,
+    pub visible: Option<bool>,
+    pub hud_score: Option<f32>,
     pub listen: bool,
     pub reading: Option<Reading>,
     pub fps: f32,
@@ -125,6 +135,11 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
     let mut preview = stamp;
     let mut save_time = stamp;
     let mut listen = false;
+    let mut shift = Shift::default();
+    let mut visibility = Visibility::default();
+    let mut camera = Camera::default();
+    let mut seen_scene = None;
+    let mut seen_hud = None;
     let mut previous = saved.clone();
     loop {
         let mut cmd = rx.try_recv().ok();
@@ -157,6 +172,11 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             }
             *slot.lock() = Slot::default();
             filter = Filter::default();
+            shift = Shift::default();
+            visibility = Visibility::default();
+            camera = Camera::default();
+            seen_scene = None;
+            seen_hud = None;
             last = None;
             reading = None;
             count = 0;
@@ -235,6 +255,23 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
                 }
             }
         }
+        if s.camera_y != previous.camera_y
+            || s.inside != previous.inside
+            || s.outside != previous.outside
+            || s.cabin_mix == 0. && previous.cabin_mix > 0.
+        {
+            camera = Camera::default();
+            seen_scene = None;
+            stats.lock().scene = None;
+        }
+        if s.guard != previous.guard
+            || s.hud != previous.hud
+            || s.roi != previous.roi
+            || s.source != previous.source
+        {
+            visibility = Visibility::default();
+            seen_hud = None;
+        }
         if s.roi != previous.roi
             || s.mode != previous.mode
             || s.start != previous.start
@@ -247,13 +284,14 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             || s.max != previous.max
         {
             filter = Filter::default();
+            shift = Shift::default();
             reading = None;
             last = None;
             if s.roi != previous.roi {
                 stats.lock().preview = None;
             }
         }
-        previous = s.clone();
+        previous.clone_from(&s);
         let _ = frames.recv_timeout(Duration::from_millis(if cap.is_some() { 6 } else { 20 }));
         let shot = slot.lock().latest.take();
         if let Some(frame) = shot
@@ -261,12 +299,37 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             && frame.time.elapsed().as_millis() < 250
         {
             count += 1;
-            if s.roi.is_some()
-                && let Some(r) = rpm_detector::detect(&frame.image, &s)
-                    .and_then(|r| filter.update(r, &s, frame.time))
+            if let Some((y, scene)) = frame.scene
+                && y == s.camera_y
             {
-                reading = Some(r);
-                last = Some(frame.time);
+                seen_scene = Some(frame.time);
+                if s.cabin_mix > 0.
+                    && let (Some(ext), Some(int)) = (&s.outside, &s.inside)
+                {
+                    camera.update(frame.time, &features(&scene), ext, int);
+                }
+                if s.tab == 4 {
+                    stats.lock().scene = Some((y, Arc::new(scene)));
+                }
+            }
+            if s.roi.is_some() {
+                let raw = rpm_detector::detect(&frame.image, &s);
+                if s.guard
+                    && seen_hud.is_none_or(|t| {
+                        frame.time.saturating_duration_since(t) >= Duration::from_millis(45)
+                    })
+                {
+                    visibility.check(edges(&frame.image), s.hud.as_deref(), raw.is_some());
+                    seen_hud = Some(frame.time);
+                }
+                if visibility.visible != Some(false)
+                    && visibility.score.is_none_or(|score| score >= 0.18)
+                    && let Some(r) = raw.and_then(|r| filter.update(r, &s, frame.time))
+                {
+                    shift.push(frame.time, r.raw, s.max, s.hold_ms);
+                    reading = Some(r);
+                    last = Some(frame.time);
+                }
             }
             let ms = frame.time.elapsed().as_secs_f32() * 1000.;
             let show = matches!(s.tab, 1 | 3) && preview.elapsed().as_millis() >= 80;
@@ -281,7 +344,18 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             }
         }
         let age = last.map(|t| t.elapsed());
-        let envelope = age.map_or(0., signal_gain);
+        let now = Instant::now();
+        camera.expire(now);
+        let hidden = visibility.visible == Some(false);
+        let envelope = age.map_or(0., |elapsed| {
+            if hidden {
+                signal_gain(elapsed + Duration::from_millis(280))
+            } else {
+                signal_gain(elapsed)
+            }
+        });
+        let (sound_rpm, shifting) =
+            reading.map_or((0., false), |r| shift.sound(now, r.rpm, s.hold_ms));
         if envelope <= 0. && reading.take().is_some() {
             stats.lock().losses += 1;
         }
@@ -289,14 +363,35 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             let rate = if listen {
                 1.
             } else {
-                reading.map_or(f32::from_bits(meter.rate.load(Relaxed)).max(s.low), |r| {
-                    (r.rpm / s.reference.max(1.)).clamp(s.low, s.high)
+                reading.map_or(f32::from_bits(meter.rate.load(Relaxed)).max(s.low), |_| {
+                    (sound_rpm / s.reference.max(1.)).clamp(s.low, s.high)
                 })
             };
-            o.set(rate, s.volume / 100. * if listen { 1. } else { envelope });
+            o.drive(
+                rate,
+                s.volume / 100. * if listen { 1. } else { envelope },
+                if camera.cabin && !listen {
+                    s.cabin_mix / 100.
+                } else {
+                    0.
+                },
+            );
         }
         let mut st = stats.lock();
-        st.reading = reading;
+        st.shifting = shifting && !hidden;
+        st.shifts = shift.count;
+        st.cabin = camera.cabin;
+        st.camera_score = camera.score;
+        st.visible = if seen_hud.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
+            visibility.visible
+        } else {
+            None
+        };
+        st.hud_score = st.visible.and(visibility.score);
+        if s.tab != 4 || seen_scene.is_none_or(|t| t.elapsed() > Duration::from_millis(600)) {
+            st.scene = None;
+        }
+        st.reading = if hidden { None } else { reading };
         st.age_ms = age.map(|v| v.as_millis() as u64);
         st.late_audio = meter.late.load(Relaxed);
         st.rate = if output.is_some() {
