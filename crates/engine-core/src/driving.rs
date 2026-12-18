@@ -66,72 +66,6 @@ impl Shift {
     }
 }
 
-// Only coarse luminance and colour differences survive calibration.
-pub fn features(image: &RgbaImage) -> Vec<f32> {
-    let mut cells = [[0f32; 3]; 32];
-    for (x, y, p) in image.enumerate_pixels() {
-        let index = ((y * 4 / image.height()) * 8 + x * 8 / image.width()) as usize;
-        for (c, v) in cells[index].iter_mut().zip(p.0) {
-            *c += v as f32;
-        }
-    }
-    let area = (image.width() * image.height()) as f32 / 32.;
-    let mut mean = 0.;
-    for c in &mut cells {
-        let [r, g, b] = c.map(|x| x / area);
-        *c = [(r + 2. * g + b) * 0.25, (r - g) * 0.65, (b - g) * 0.65];
-        mean += c[0] / 32.;
-    }
-    cells
-        .into_iter()
-        .flat_map(|[y, r, b]| [y - 0.88 * mean, r, b])
-        .collect()
-}
-pub fn distance(a: &[f32], b: &[f32]) -> f32 {
-    (a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f32>() / 32.).sqrt()
-}
-#[derive(Default)]
-pub struct Camera {
-    pub cabin: bool,
-    pub score: Option<f32>,
-    votes: i8,
-    last: Option<Instant>,
-}
-impl Camera {
-    pub fn update(&mut self, now: Instant, scene: &[f32], outside: &[f32], inside: &[f32]) {
-        let sep = distance(outside, inside);
-        if sep < 10. {
-            *self = Self::default();
-            return;
-        }
-        let a = distance(scene, outside);
-        let b = distance(scene, inside);
-        let score = (a - b) / (a + b).max(1.);
-        self.score = Some(score);
-        if a.min(b) > sep * 1.25 || score.abs() < 0.12 {
-            self.votes = 0;
-            return;
-        }
-        self.last = Some(now);
-        let vote = if score > 0. { 1 } else { -1 };
-        if self.votes.signum() != vote {
-            self.votes = 0;
-        }
-        self.votes = (self.votes + vote).clamp(-3, 3);
-        if self.votes.abs() == 3 {
-            self.cabin = self.votes > 0;
-        }
-    }
-    pub fn expire(&mut self, now: Instant) {
-        if self
-            .last
-            .is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(2))
-        {
-            *self = Self::default()
-        }
-    }
-}
-
 // Signed gradients describe stationary scale and bezel details without
 // retaining screenshot pixels. Compare only edges in the reference.
 pub fn edges(image: &RgbaImage) -> Vec<i8> {
@@ -253,27 +187,6 @@ mod tests {
         }
         shift.push(t + Duration::from_secs(1), 3100., 8000., 95.);
         assert_eq!(shift.count, 0)
-    }
-    #[test]
-    fn camera_needs_consistent_votes() {
-        let mut c = Camera::default();
-        let t = Instant::now();
-        let outside = features(&RgbaImage::from_fn(128, 48, |x, _| {
-            image::Rgba([if x < 64 { 40 } else { 140 }; 4])
-        }));
-        let inside = features(&RgbaImage::from_fn(128, 48, |_, y| {
-            image::Rgba([if y < 24 { 155 } else { 25 }; 4])
-        }));
-        c.update(t, &inside, &outside, &inside);
-        assert!(!c.cabin);
-        for _ in 0..3 {
-            c.update(t, &inside, &outside, &inside)
-        }
-        assert!(c.cabin);
-        for _ in 0..3 {
-            c.update(t, &outside, &outside, &inside)
-        }
-        assert!(!c.cabin);
     }
     #[test]
     fn disappearance_and_return() {

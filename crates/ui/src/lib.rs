@@ -1,5 +1,10 @@
+mod library;
+mod profile;
+use gpui_component::input::{InputEvent, InputState};
+mod hotkey;
 use config::{Mode, Settings};
 use engine_core::{Command, Engine, Stats};
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_component::{Root, h_flex, v_flex};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -151,21 +156,13 @@ fn hud_status(s: &Settings, st: &Stats) -> &'static str {
         }
     }
 }
-fn camera_status(s: &Settings, st: &Stats) -> &'static str {
-    if s.cabin_mix == 0. {
-        return "Efekt wyłączony";
-    }
-    match (&s.outside, &s.inside) {
-        (None, None) => "Brak wzorców",
-        (Some(_), None) => "Brakuje widoku z kabiny",
-        (None, Some(_)) => "Brakuje widoku z zewnątrz",
-        (Some(a), Some(b)) if engine_core::distance(a, b) < 10. => "Widoki zbyt podobne · powtórz",
-        _ if st.cabin => "Kabina",
-        _ if st.camera_score.is_some_and(|score| score < -0.12) => "Na zewnątrz",
-        _ => "Oczekiwanie na rozpoznanie",
-    }
+fn sound_mode(st: &Stats) -> &'static str {
+    if st.cabin { "Kabina" } else { "Na zewnątrz" }
 }
 struct View {
+    search: Entity<InputState>,
+    page: usize,
+    hotkey: Option<hotkey::Hotkey>,
     expanded: bool,
     frozen: bool,
     waiting: bool,
@@ -191,6 +188,16 @@ impl View {
                 format!("Nie udało się odczytać ustawień. Użyto domyślnych. {e}"),
             ),
         };
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Szukaj dźwięku…"));
+        cx.subscribe(&search, |v, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                v.page = 0;
+                cx.notify();
+            }
+        })
+        .detach();
+        let engine = Engine::new(s.clone(), msg);
+        let hotkey = hotkey::Hotkey::register(engine.cabin_mode.clone());
         cx.spawn_in(window, async move |view, cx| {
             loop {
                 Timer::after(Duration::from_millis(45)).await;
@@ -209,7 +216,10 @@ impl View {
             } else {
                 0
             },
-            engine: Engine::new(s, msg),
+            search,
+            page: 0,
+            engine,
+            hotkey,
             expanded: false,
             frozen: false,
             waiting: false,
@@ -238,8 +248,9 @@ impl View {
             } else {
                 "Zatrzymano"
             };
+            let status = format!("{status} · {}", sound_mode(&st));
             if status != self.status {
-                self.status = status.into();
+                self.status.clone_from(&status);
                 let _ = tray.set_tooltip(Some(format!("RevSync · {status}")));
             }
             if let Ok(handle) = HasWindowHandle::window_handle(w)
@@ -276,11 +287,7 @@ impl View {
             cx.notify();
             return;
         }
-        let next = if tab == 4 {
-            st.scene.map(|(_, image)| image)
-        } else {
-            st.preview.filter(|_| matches!(tab, 1 | 3))
-        };
+        let next = st.preview.filter(|_| matches!(tab, 1 | 3));
         if self
             .preview
             .as_ref()
@@ -433,11 +440,11 @@ impl View {
                 list = list.child(Self::button(cx, name.clone(), name == s.source, move |v| {
                     let mut cfg = v.engine.settings.lock();
                     if cfg.source != name {
+                        if !cfg.source.is_empty() {
+                            cfg.roi = None;
+                            cfg.hud = None;
+                        }
                         cfg.source = name.clone();
-                        cfg.roi = None;
-                        cfg.inside = None;
-                        cfg.outside = None;
-                        cfg.hud = None;
                         v.corner = None;
                     }
                     cfg.tab = 1;
@@ -836,7 +843,9 @@ impl View {
             )
     }
     fn calibration(&self, s: &Settings, st: &Stats, w: &Window, cx: &Context<Self>) -> Div {
-        let mut d = panel().child(self.source(s, cx));
+        let mut d = panel()
+            .child(self.source(s, cx))
+            .child(Self::profile_buttons(cx));
         if s.roi.is_some() {
             let mut options = row().child(label(hud_status(s, st)));
             if st.active
@@ -985,68 +994,51 @@ impl View {
         d
     }
     fn driving(&self, s: &Settings, st: &Stats, cx: &Context<Self>) -> Div {
-        let mut d=panel().child(h_flex().justify_between().child("Zmiana biegu").child(label(format!("Wykryte zmiany   {}",st.shifts))))
+        let mut d = panel()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child("Brzmienie silnika")
+                    .child(label(sound_mode(st))),
+            )
+            .child(
+                row()
+                    .child(Self::button(cx, "Na zewnątrz", !st.cabin, |v| {
+                        v.engine
+                            .cabin_mode
+                            .store(false, std::sync::atomic::Ordering::Relaxed)
+                    }))
+                    .child(Self::button(cx, "Kabina", st.cabin, |v| {
+                        v.engine
+                            .cabin_mode
+                            .store(true, std::sync::atomic::Ordering::Relaxed)
+                    })),
+            );
+        if self.hotkey.is_some() {
+            d = d.child(label(
+                "F6 przełącza brzmienie także podczas gry i po zminimalizowaniu RevSync.",
+            ));
+        } else {
+            d = d.child(
+                row()
+                    .child(label(
+                        "F6 niedostępny. Sprawdź, czy skrótu nie używa inna aplikacja.",
+                    ))
+                    .child(Self::button(cx, "Spróbuj ponownie", false, |v| {
+                        v.hotkey = hotkey::Hotkey::register(v.engine.cabin_mode.clone())
+                    })),
+            );
+        }
+        if s.cabin_mix == 0. {
+            d = d.child(label(
+                "Zwiększ tłumienie, aby usłyszeć różnicę między trybami.",
+            ));
+        }
+        d.child(Self::slider(cx,"Tłumienie w kabinie · %",s.cabin_mix,(0.,100.,1.),|s,n|s.cabin_mix=n))
+            .child(div().h(px(1.)).bg(rgb(LINE)))
+            .child(h_flex().justify_between().child("Zmiana biegu").child(label(format!("Wykryte zmiany   {}",st.shifts))))
             .child(Self::slider(cx,"Przetrzymanie obrotów · ms",s.hold_ms,(0.,220.,5.),|s,n|s.hold_ms=n))
             .child(label("Przy szybkim spadku RPM dźwięk przez chwilę utrzymuje poprzednie obroty. Ustaw 0, aby wyłączyć."))
-            .child(div().h(px(1.)).bg(rgb(LINE)))
-            .child(h_flex().justify_between().child("Brzmienie w kabinie").child(label(camera_status(s,st))))
-            .child(label("Ustaw podgląd na wysokości deski rozdzielczej. Zapamiętaj oba widoki w tym samym miejscu, najlepiej na postoju."))
-            .child(row().child(Self::slider(cx,"Położenie kadru · %",s.camera_y,(15.,89.,1.),|s,n|{
-                if s.camera_y!=n{s.camera_y=n;s.inside=None;s.outside=None;}
-            })).child(Self::slider(cx,"Tłumienie w kabinie · %",s.cabin_mix,(0.,100.,1.),|s,n|s.cabin_mix=n)));
-        let mut choices = row();
-        if let Some((y, _)) = &st.scene
-            && *y == s.camera_y
-            && let Some((data, render)) = &self.preview
-            && data.dimensions() == (128, 48)
-        {
-            d = d.child(
-                h_flex()
-                    .justify_center()
-                    .rounded_lg()
-                    .bg(rgb(0x0b0e12))
-                    .child(img(render.clone()).w(px(416.)).h(px(156.))),
-            );
-            for (inside, name) in [
-                (false, "Zapamiętaj z zewnątrz"),
-                (true, "Zapamiętaj z kabiny"),
-            ] {
-                let sample = engine_core::features(data);
-                choices = choices.child(Self::button(
-                    cx,
-                    name,
-                    if inside {
-                        s.inside.is_some()
-                    } else {
-                        s.outside.is_some()
-                    },
-                    move |v| {
-                        let mut cfg = v.engine.settings.lock();
-                        if inside {
-                            cfg.inside = Some(sample.clone())
-                        } else {
-                            cfg.outside = Some(sample.clone())
-                        }
-                    },
-                ));
-            }
-        } else {
-            d = d.child(label(if s.roi.is_none() {
-                "Najpierw zaznacz obrotomierz w Kalibracji."
-            } else if !st.active {
-                "Kliknij Start, aby włączyć podgląd kamery."
-            } else {
-                "Oczekiwanie na obraz kamery…"
-            }));
-        }
-        if s.inside.is_some() || s.outside.is_some() {
-            choices = choices.child(Self::button(cx, "Wyczyść widoki", false, |v| {
-                let mut s = v.engine.settings.lock();
-                s.inside = None;
-                s.outside = None;
-            }))
-        }
-        d.child(choices).child(label("Zmiana położenia kadru usuwa oba wzorce. Po wyjściu z zakładki podgląd znika, a rozpoznawanie działa w tle."))
         .child(div().h(px(1.)).bg(rgb(LINE)))
         .child(row().child(Self::button(cx,if s.guard{"✓  Kontrola licznika"}else{"Kontrola licznika"},s.guard,|v|{let mut s=v.engine.settings.lock();s.guard = !s.guard;}))
         .child(label(hud_status(s,st))))
@@ -1055,37 +1047,39 @@ impl View {
     fn preferences(&self, s: &Settings, st: &Stats, cx: &Context<Self>) -> Div {
         panel()
             .child(self.source(s, cx))
+            .child(Self::profile_buttons(cx))
             .child(label("DŹWIĘK SILNIKA"))
-            .child(st.audio.clone().unwrap_or_else(|| "RevSync · R4".into()))
+            .child(
+                st.audio
+                    .clone()
+                    .unwrap_or_else(|| "Wybierz nagranie w bibliotece".into()),
+            )
             .child(
                 row()
                     .child(Self::button(cx, "Importuj dźwięk", true, |v| {
-                        if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Dźwięk", &["mp3", "ogg", "wav"])
-                            .pick_file()
-                        {
-                            v.engine.send(Command::Import(path))
-                        }
+                        v.pick_sounds()
                     }))
-                    .child(Self::button(
-                        cx,
-                        if st.listen {
-                            "Zakończ odsłuch"
-                        } else {
-                            "Odsłuch"
-                        },
-                        false,
-                        |v| {
-                            let listen = v.engine.stats.lock().listen;
-                            v.engine.send(if listen {
-                                Command::Stop
+                    .when(st.audio.is_some(), |d| {
+                        d.child(Self::button(
+                            cx,
+                            if st.listen {
+                                "Zakończ odsłuch"
                             } else {
-                                Command::Listen
-                            })
-                        },
-                    ))
-                    .child(Self::button(cx, "Usuń własny dźwięk", false, |v| {
-                        v.engine.send(Command::ResetAudio)
+                                "Odsłuch"
+                            },
+                            false,
+                            |v| {
+                                let listen = v.engine.stats.lock().listen;
+                                v.engine.send(if listen {
+                                    Command::Stop
+                                } else {
+                                    Command::Listen
+                                })
+                            },
+                        ))
+                    })
+                    .child(Self::button(cx, "Moje dźwięki", false, |v| {
+                        v.engine.settings.lock().tab = 5
                     })),
             )
             .child(label(
@@ -1133,6 +1127,9 @@ impl View {
                         let mut s = v.engine.settings.lock();
                         *s = Settings {
                             audio: s.audio.clone(),
+                            library_ready: s.library_ready,
+                            references: s.references.clone(),
+                            reference: s.reference,
                             ..Default::default()
                         };
                         v.corner = None;
@@ -1232,15 +1229,22 @@ impl Render for View {
                     )),
             );
         let mut nav = h_flex().gap_2().border_b_1().border_color(rgb(LINE));
-        for (i, name) in ["Pulpit", "Kalibracja", "Ustawienia", "Diagnostyka", "Jazda"]
-            .into_iter()
-            .enumerate()
+        for (i, name) in [
+            "Pulpit",
+            "Kalibracja",
+            "Ustawienia",
+            "Diagnostyka",
+            "Jazda",
+            "Biblioteka",
+        ]
+        .into_iter()
+        .enumerate()
         {
             nav = nav.child(
                 div()
                     .id(name)
                     .cursor_pointer()
-                    .px_4()
+                    .px_3()
                     .py_3()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -1268,6 +1272,7 @@ impl Render for View {
         }
         let content = match s.tab {
             1 => self.calibration(&s, &st, w, cx),
+            5 => self.sounds(&s, &st, cx),
             4 => self.driving(&s, &st, cx),
             2 => self.preferences(&s, &st, cx),
             3 => {
@@ -1281,7 +1286,7 @@ impl Render for View {
                 p = p.child(info).child(label(format!(
                     "{}    ·    {}    ·    Zmiany biegów   {}",
                     hud_status(&s, &st),
-                    camera_status(&s, &st),
+                    sound_mode(&st),
                     st.shifts
                 )));
                 if let Some(score) = st.hud_score {
@@ -1322,15 +1327,34 @@ impl Render for View {
                     .gap_4()
                     .child(
                         panel()
-                            .child(label(if s.source.is_empty() {
-                                "Wybierz okno gry w zakładce Kalibracja".to_string()
-                            } else {
-                                if st.cabin {
-                                    format!("{}   ·   Kabina", s.source)
-                                } else {
-                                    s.source.clone()
-                                }
-                            }))
+                            .child(
+                                h_flex()
+                                    .justify_between()
+                                    .child(label(if s.source.is_empty() {
+                                        "Wybierz okno gry w zakładce Kalibracja".to_string()
+                                    } else {
+                                        s.source.clone()
+                                    }))
+                                    .child(Self::button(
+                                        cx,
+                                        format!(
+                                            "{}  ·  {}",
+                                            if self.hotkey.is_some() {
+                                                "F6"
+                                            } else {
+                                                "Zmień tryb"
+                                            },
+                                            sound_mode(&st)
+                                        ),
+                                        st.cabin,
+                                        |v| {
+                                            v.engine.cabin_mode.fetch_xor(
+                                                true,
+                                                std::sync::atomic::Ordering::Relaxed,
+                                            );
+                                        },
+                                    )),
+                            )
                             .child(
                                 h_flex()
                                     .justify_between()
@@ -1367,18 +1391,21 @@ impl Render for View {
                                 h_flex()
                                     .justify_between()
                                     .child(
-                                        v_flex().gap_1().child(label("DŹWIĘK SILNIKA")).child(
-                                            div().font_weight(FontWeight::SEMIBOLD).child(
-                                                st.audio
-                                                    .clone()
-                                                    .unwrap_or_else(|| "RevSync · R4".into()),
+                                        v_flex()
+                                            .gap_1()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(label("DŹWIĘK SILNIKA"))
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(st.audio.clone().unwrap_or_else(|| {
+                                                        "Wybierz nagranie w bibliotece".into()
+                                                    })),
                                             ),
-                                        ),
                                     )
-                                    .child(label(format!(
-                                        "{:.0} RPM  ·  {:.2}–{:.2}×",
-                                        s.reference, s.low, s.high
-                                    ))),
+                                    .child(self.quick_sounds(cx)),
                             )
                             .child(div().h(px(1.)).bg(rgb(LINE)))
                             .child(Self::levels(&s, cx)),
@@ -1401,10 +1428,7 @@ impl Render for View {
                 body.child(content)
             })
             .on_drop(cx.listener(|v, paths: &ExternalPaths, _, _| {
-                if let Some(path) = paths.paths().first() {
-                    v.engine.send(Command::Import(path.clone()));
-                    v.engine.settings.lock().tab = 2;
-                }
+                v.add_sounds(paths.paths().to_vec());
             }))
     }
 }
@@ -1412,6 +1436,7 @@ pub fn run() {
     let _ = tracing_subscriber::fmt().try_init();
     Application::new().run(|cx| {
         gpui_component::init(cx);
+        gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit()

@@ -31,12 +31,12 @@ pub struct Settings {
     pub volume: f32,
     pub fps: f32,
     pub audio: Option<String>,
+    pub library_ready: bool,
+    #[serde(with = "rpm_map")]
+    pub references: std::sync::Arc<std::collections::BTreeMap<String, f32>>,
     pub tab: usize,
     pub hold_ms: f32,
     pub cabin_mix: f32,
-    pub camera_y: f32,
-    pub outside: Option<Vec<f32>>,
-    pub inside: Option<Vec<f32>>,
     pub hud: Option<Vec<i8>>,
     pub guard: bool,
 }
@@ -63,12 +63,11 @@ impl Default for Settings {
             volume: 35.,
             fps: 90.,
             audio: None,
+            library_ready: false,
+            references: Default::default(),
             tab: 0,
             hold_ms: 95.,
             cabin_mix: 80.,
-            camera_y: 74.,
-            outside: None,
-            inside: None,
             hud: None,
             guard: true,
         }
@@ -95,18 +94,17 @@ impl Settings {
             && self.low >= 0.05
             && self.high >= self.low
             && self.high <= 8.
-            && self.tab < 5
+            && self.tab < 6
+            && self
+                .references
+                .values()
+                .all(|rpm| (100.0..=50000.).contains(rpm))
             && (0.0..=220.).contains(&self.hold_ms)
             && (0.0..=100.).contains(&self.cabin_mix)
-            && (15.0..=89.).contains(&self.camera_y)
             && self
                 .hud
                 .as_ref()
                 .is_none_or(|v| v.len() == 768 && v.iter().all(|x| (-1..=1).contains(x)))
-            && [&self.outside, &self.inside]
-                .into_iter()
-                .flatten()
-                .all(|v| v.len() == 96 && v.iter().all(|x| x.abs() < 512.))
             && (1.0..=240.).contains(&self.fps)
             && [self.volume, self.sensitivity, self.smooth]
                 .iter()
@@ -140,3 +138,17 @@ fn config_roundtrip() {
     );
     assert!(!Settings { reference: 0., ..s }.valid());
 }
+
+mod rpm_map {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::{collections::BTreeMap, sync::Arc};
+    type Map = BTreeMap<String, f32>;
+    pub fn serialize<S: Serializer>(map: &Map, s: S) -> Result<S::Ok, S::Error> {
+        map.serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Map>, D::Error> {
+        Map::deserialize(d).map(Arc::new)
+    }
+}
+mod profile;
+pub use profile::Profile;

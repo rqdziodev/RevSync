@@ -85,21 +85,6 @@ pub fn restore(path: &Path, name: &Path) -> Result<Clip> {
     );
     Ok(Clip { samples, hz })
 }
-pub fn stock() -> Clip {
-    let samples = (0..96000)
-        .map(|i| {
-            let t = i as f32 * std::f32::consts::TAU / 48000.;
-            let phase = 100. * t + 0.12 * (25. * t).sin() + 0.065 * (7. * t).sin();
-            let mut v = 0.;
-            for k in 1..=22 {
-                let k = k as f32;
-                v += (phase * k + 0.24 * k * k).sin() / (k + 0.4);
-            }
-            (v * 0.83).tanh() * (0.78 + 0.13 * (50. * t).sin() + 0.07 * (3. * t).cos())
-        })
-        .collect();
-    Clip { samples, hz: 48000 }
-}
 // Choose overlap with a similar waveform before starting CPAL. A fixed
 // crossfade can cancel the fundamental on each pass through a short loop.
 fn overlap(clip: &Clip) -> usize {
@@ -163,15 +148,69 @@ pub struct Meter {
     pub failed: AtomicBool,
     pub late: AtomicU32,
 }
+// The audio thread owns both playheads during a transition. Return the
+// retired player to the producer so the callback never frees sample memory.
+struct Mixer {
+    current: Player,
+    old: Option<Player>,
+    incoming: HeapCons<Player>,
+    retired: HeapProd<Player>,
+    mix: f32,
+    hz: f32,
+}
+impl Mixer {
+    fn begin_block(&mut self) {
+        if self.mix >= 1.
+            && let Some(old) = self.old.take()
+        {
+            self.old = self.retired.try_push(old).err();
+        }
+        if self.old.is_none()
+            && let Some(next) = self.incoming.try_pop()
+        {
+            self.old = Some(std::mem::replace(&mut self.current, next));
+            self.mix = 0.;
+        }
+    }
+    fn sample(&mut self, rate: f32, gain: f32) -> f32 {
+        let read = |player: &mut Player| {
+            if gain > 0.00001 {
+                player.next(rate as f64 * player.clip.hz as f64 / self.hz as f64)
+            } else {
+                0.
+            }
+        };
+        let mut x = read(&mut self.current);
+        if self.mix < 1.
+            && let Some(old) = self.old.as_mut()
+        {
+            let previous = read(old);
+            let weight = self.mix * self.mix * (3. - 2. * self.mix);
+            x = previous + (x - previous) * weight;
+            self.mix = (self.mix + 1. / (0.055 * self.hz)).min(1.);
+        }
+        x * gain * 0.94
+    }
+}
 pub struct Output {
+    incoming: HeapProd<Player>,
+    retired: HeapCons<Player>,
+    pending: Option<Player>,
     _stream: cpal::Stream,
     tx: HeapProd<(f32, f32, f32)>,
 }
 impl Output {
+    pub fn replace(&mut self, clip: Arc<Clip>) {
+        self.pending = Some(Player::new(clip));
+    }
     pub fn set(&mut self, rate: f32, gain: f32) {
         self.drive(rate, gain, 0.);
     }
     pub fn drive(&mut self, rate: f32, gain: f32, cabin: f32) {
+        while self.retired.try_pop().is_some() {}
+        if let Some(player) = self.pending.take() {
+            self.pending = self.incoming.try_push(player).err();
+        }
         let _ = self.tx.try_push((rate, gain, cabin));
     }
     pub fn open(clip: Arc<Clip>, meter: Arc<Meter>) -> Result<Self> {
@@ -191,21 +230,34 @@ impl Output {
             .unwrap_or(default);
         let (tx, rx) = HeapRb::new(32).split();
         let cfg = config.config();
+        let (incoming, reader) = HeapRb::new(1).split();
+        let (writer, retired) = HeapRb::new(2).split();
+        let mixer = Mixer {
+            current: Player::new(clip),
+            old: None,
+            incoming: reader,
+            retired: writer,
+            mix: 1.,
+            hz: cfg.sample_rate.0 as f32,
+        };
         tracing::info!(
             hz = cfg.sample_rate.0,
             channels = cfg.channels,
             "Wyjście CPAL"
         );
         let stream = match config.sample_format() {
-            SampleFormat::F32 => stream::<f32>(&dev, &cfg, clip, rx, meter),
-            SampleFormat::I16 => stream::<i16>(&dev, &cfg, clip, rx, meter),
-            SampleFormat::U16 => stream::<u16>(&dev, &cfg, clip, rx, meter),
-            SampleFormat::I32 => stream::<i32>(&dev, &cfg, clip, rx, meter),
+            SampleFormat::F32 => stream::<f32>(&dev, &cfg, mixer, rx, meter),
+            SampleFormat::I16 => stream::<i16>(&dev, &cfg, mixer, rx, meter),
+            SampleFormat::U16 => stream::<u16>(&dev, &cfg, mixer, rx, meter),
+            SampleFormat::I32 => stream::<i32>(&dev, &cfg, mixer, rx, meter),
             _ => anyhow::bail!("Nieobsługiwane wyjście audio"),
         }?;
         stream.play()?;
         Ok(Self {
             _stream: stream,
+            incoming,
+            retired,
+            pending: None,
             tx,
         })
     }
@@ -213,14 +265,12 @@ impl Output {
 fn stream<T: SizedSample + FromSample<f32>>(
     dev: &cpal::Device,
     cfg: &cpal::StreamConfig,
-    clip: Arc<Clip>,
+    mut mixer: Mixer,
     mut rx: HeapCons<(f32, f32, f32)>,
     meter: Arc<Meter>,
 ) -> Result<cpal::Stream> {
     let hz = cfg.sample_rate.0 as f32;
     let channels = cfg.channels as usize;
-    let ratio = clip.hz as f64 / hz as f64;
-    let mut player = Player::new(clip);
     let (mut rate, mut gain) = (1f32, 0f32);
     let mut target = (1., 0., 0.);
     let mut interior = Interior::new(hz);
@@ -230,6 +280,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
     Ok(dev.build_output_stream(
         cfg,
         move |out: &mut [T], info| {
+            mixer.begin_block();
             let time = info.timestamp().callback;
             if let Some((prev, duration)) = previous
                 && time
@@ -251,11 +302,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
                 let delta = target.0 - rate;
                 rate += delta * (if delta.abs() > 0.09 { 130. } else { 72. } / hz);
                 gain += (target.1 - gain) * (if target.1 < gain { 52. } else { 85. } / hz);
-                let value = if gain > 0.00001 {
-                    player.next(rate as f64 * ratio) * gain * 0.94
-                } else {
-                    0.
-                };
+                let value = mixer.sample(rate, gain);
                 let value = interior.apply(value, target.2);
                 frame.fill(T::from_sample(value.clamp(-1., 1.)));
             }
@@ -269,7 +316,10 @@ fn stream<T: SizedSample + FromSample<f32>>(
 }
 #[test]
 fn loop_is_bounded() {
-    let mut p = Player::new(Arc::new(stock()));
+    let mut p = Player::new(Arc::new(Clip {
+        samples: (0..48000).map(|i| (i as f32 * 0.02).sin()).collect(),
+        hz: 48000,
+    }));
     for _ in 0..200000 {
         assert!(p.next(3.21).abs() <= 1.);
     }
@@ -372,4 +422,34 @@ fn cabin_attenuates_highs_and_bypasses_cleanly() {
         filter.apply(1., 1.);
     }
     assert!(filter.apply(-1., 1.).abs() < 0.03);
+}
+
+#[test]
+fn switching_is_continuous() {
+    let (mut tx, rx) = HeapRb::new(1).split();
+    let (writer, mut retired) = HeapRb::new(2).split();
+    let constant = |x, hz| {
+        Player::new(Arc::new(Clip {
+            samples: vec![x; 8000],
+            hz,
+        }))
+    };
+    let mut m = Mixer {
+        current: constant(0.5, 48000),
+        old: None,
+        incoming: rx,
+        retired: writer,
+        mix: 1.,
+        hz: 48000.,
+    };
+    let mut prev = m.sample(1., 1.);
+    assert!(tx.try_push(constant(-0.5, 44100)).is_ok());
+    m.begin_block();
+    for _ in 0..3000 {
+        let next = m.sample(1., 1.);
+        assert!((next - prev).abs() < 0.001);
+        prev = next;
+    }
+    m.begin_block();
+    assert!(prev < -0.46 && retired.try_pop().is_some());
 }

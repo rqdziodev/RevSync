@@ -1,17 +1,21 @@
+mod library;
+pub use library::{Catalog, Job, Library};
 mod driving;
-use anyhow::Result;
+
 use audio_engine::{Clip, Meter, Output};
 pub use capture::sources;
 use capture::{Feed, Slot};
 use config::{Settings, dir};
-use driving::{Camera, Shift, Visibility};
-pub use driving::{distance, edges, features, usable};
+use driving::{Shift, Visibility};
+pub use driving::{edges, usable};
 use parking_lot::Mutex;
 use rpm_detector::{Filter, Reading};
 use std::{
-    fs,
-    path::PathBuf,
-    sync::{Arc, atomic::Ordering::Relaxed, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -21,8 +25,6 @@ pub struct Stats {
     pub shifting: bool,
     pub shifts: u32,
     pub cabin: bool,
-    pub camera_score: Option<f32>,
-    pub scene: Option<(f32, Arc<image::RgbaImage>)>,
     pub visible: Option<bool>,
     pub hud_score: Option<f32>,
     pub listen: bool,
@@ -43,11 +45,13 @@ pub enum Command {
     Start,
     Stop,
     Listen,
-    Import(PathBuf),
-    ResetAudio,
+    Switch(Option<(String, Arc<Clip>)>),
+    Forget(String),
     Quit,
 }
 pub struct Engine {
+    pub library: Library,
+    pub cabin_mode: Arc<AtomicBool>,
     pub settings: Arc<Mutex<Settings>>,
     pub stats: Arc<Mutex<Stats>>,
     tx: mpsc::Sender<Command>,
@@ -62,8 +66,13 @@ impl Engine {
         }));
         let (tx, rx) = mpsc::channel();
         let (cfg, state) = (settings.clone(), stats.clone());
-        let handle = thread::spawn(move || worker(cfg, state, rx));
+        let cabin_mode = Arc::new(AtomicBool::new(false));
+        let mode = cabin_mode.clone();
+        let library = Library::new(dir(), settings.lock().clone(), tx.clone());
+        let handle = thread::spawn(move || worker(cfg, state, rx, mode));
         Self {
+            library,
+            cabin_mode,
             settings,
             stats,
             tx,
@@ -76,6 +85,7 @@ impl Engine {
 }
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.library.close();
         self.send(Command::Quit);
         if let Some(h) = self.handle.take() {
             let _ = h.join();
@@ -85,19 +95,6 @@ impl Drop for Engine {
 fn report(stats: &Mutex<Stats>, msg: String) {
     tracing::warn!("{msg}");
     stats.lock().error = msg
-}
-fn install(path: PathBuf) -> Result<(Clip, String)> {
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
-    let clip = audio_engine::decode(&path)?;
-    fs::create_dir_all(dir())?;
-    let tmp = dir().join("import.tmp");
-    fs::copy(path, &tmp)?;
-    fs::rename(tmp, dir().join("sample.bin"))?;
-    Ok((clip, name))
 }
 fn fade(out: &mut Option<Output>) {
     if let Some(mut o) = out.take() {
@@ -109,19 +106,14 @@ fn signal_gain(age: Duration) -> f32 {
     let t = ((age.as_secs_f32() - 0.32) / 0.28).clamp(0., 1.);
     1. - t * t * (3. - 2. * t)
 }
-fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Receiver<Command>) {
+fn worker(
+    settings: Arc<Mutex<Settings>>,
+    stats: Arc<Mutex<Stats>>,
+    rx: mpsc::Receiver<Command>,
+    mode: Arc<AtomicBool>,
+) {
     let mut saved = settings.lock().clone();
-    let mut clip = Arc::new(audio_engine::stock());
-    if let Some(name) = &saved.audio {
-        match audio_engine::restore(&dir().join("sample.bin"), std::path::Path::new(name)) {
-            Ok(c) => clip = Arc::new(c),
-            Err(e) => {
-                settings.lock().audio = None;
-                report(&stats, format!("Przywrócono dźwięk domyślny. {e}"))
-            }
-        }
-    }
-    stats.lock().audio = settings.lock().audio.clone();
+    let mut clip: Option<Arc<Clip>> = None;
     let slot = Arc::new(Mutex::new(Slot::default()));
     let (wake, frames) = mpsc::sync_channel(1);
     let mut cap: Option<capture::Control> = None;
@@ -137,8 +129,6 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
     let mut listen = false;
     let mut shift = Shift::default();
     let mut visibility = Visibility::default();
-    let mut camera = Camera::default();
-    let mut seen_scene = None;
     let mut seen_hud = None;
     let mut previous = saved.clone();
     loop {
@@ -157,6 +147,54 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             );
             cmd = Some(Command::Stop)
         }
+        // Sample selection is independent of the capture and preview lifecycle.
+        let mut open_audio = false;
+        cmd = match cmd {
+            Some(Command::Switch(next)) => {
+                let (name, next) = next.unzip();
+                let mut s = settings.lock();
+                if s.audio != name {
+                    if let Some(key) = s.audio.clone() {
+                        let rpm = s.reference;
+                        Arc::make_mut(&mut s.references).insert(key, rpm);
+                    }
+                    if let Some(key) = &name {
+                        s.reference =
+                            s.references
+                                .get(key)
+                                .copied()
+                                .unwrap_or(if s.audio.is_none() {
+                                    s.reference
+                                } else {
+                                    3000.
+                                });
+                    }
+                    s.audio = name.clone();
+                }
+                if s.references.contains_key("") {
+                    Arc::make_mut(&mut s.references).remove("");
+                }
+                s.library_ready = true;
+                drop(s);
+                clip = next;
+                match (&clip, output.as_mut()) {
+                    (Some(c), Some(stream)) => stream.replace(c.clone()),
+                    (Some(_), None) => open_audio = cap.is_some(),
+                    (None, _) => {
+                        fade(&mut output);
+                        listen = false;
+                        stats.lock().listen = false;
+                    }
+                }
+                stats.lock().audio = name;
+                None
+            }
+            Some(Command::Forget(name)) => {
+                Arc::make_mut(&mut settings.lock().references).remove(&name);
+                None
+            }
+            other => other,
+        };
         if matches!(cmd, Some(Command::Save)) {
             save_time = Instant::now() - Duration::from_secs(1);
             cmd = None;
@@ -174,8 +212,6 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             filter = Filter::default();
             shift = Shift::default();
             visibility = Visibility::default();
-            camera = Camera::default();
-            seen_scene = None;
             seen_hud = None;
             last = None;
             reading = None;
@@ -212,35 +248,25 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
                         Err(e) => report(&stats, e.to_string()),
                     }
                 }
-                Command::Listen => listen = true,
-                Command::Import(path) => match install(path) {
-                    Ok((new, name)) => {
-                        clip = Arc::new(new);
-                        settings.lock().audio = Some(name.clone());
-                        stats.lock().audio = Some(name)
-                    }
-                    Err(e) => report(&stats, format!("Nie udało się zaimportować dźwięku. {e}")),
-                },
-                Command::ResetAudio => {
-                    clip = Arc::new(audio_engine::stock());
-                    settings.lock().audio = None;
-                    stats.lock().audio = None;
-                    let _ = fs::remove_file(dir().join("sample.bin"));
+                Command::Listen => listen = clip.is_some(),
+                Command::Switch(..) | Command::Forget(_) => unreachable!(),
+            }
+            open_audio = listen || cap.is_some();
+        }
+        if open_audio && let Some(clip) = &clip {
+            meter = Arc::new(Meter::default());
+            match Output::open(clip.clone(), meter.clone()) {
+                Ok(o) => output = Some(o),
+                Err(e) => {
+                    listen = false;
+                    report(
+                        &stats,
+                        format!("Sprawdź urządzenie audio i uruchom ponownie. {e}"),
+                    )
                 }
             }
-            if listen || cap.is_some() {
-                meter = Arc::new(Meter::default());
-                match Output::open(clip.clone(), meter.clone()) {
-                    Ok(o) => output = Some(o),
-                    Err(e) => {
-                        listen = false;
-                        report(
-                            &stats,
-                            format!("Sprawdź urządzenie audio i uruchom ponownie. {e}"),
-                        )
-                    }
-                }
-            }
+        }
+        {
             let mut st = stats.lock();
             st.active = cap.is_some();
             st.listen = listen;
@@ -254,15 +280,6 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
                     Err(e) => report(&stats, format!("Błąd zapisu ustawień. {e}")),
                 }
             }
-        }
-        if s.camera_y != previous.camera_y
-            || s.inside != previous.inside
-            || s.outside != previous.outside
-            || s.cabin_mix == 0. && previous.cabin_mix > 0.
-        {
-            camera = Camera::default();
-            seen_scene = None;
-            stats.lock().scene = None;
         }
         if s.guard != previous.guard
             || s.hud != previous.hud
@@ -299,19 +316,6 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             && frame.time.elapsed().as_millis() < 250
         {
             count += 1;
-            if let Some((y, scene)) = frame.scene
-                && y == s.camera_y
-            {
-                seen_scene = Some(frame.time);
-                if s.cabin_mix > 0.
-                    && let (Some(ext), Some(int)) = (&s.outside, &s.inside)
-                {
-                    camera.update(frame.time, &features(&scene), ext, int);
-                }
-                if s.tab == 4 {
-                    stats.lock().scene = Some((y, Arc::new(scene)));
-                }
-            }
             if s.roi.is_some() {
                 let raw = rpm_detector::detect(&frame.image, &s);
                 if s.guard
@@ -345,7 +349,7 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
         }
         let age = last.map(|t| t.elapsed());
         let now = Instant::now();
-        camera.expire(now);
+        let cabin = mode.load(Relaxed);
         let hidden = visibility.visible == Some(false);
         let envelope = age.map_or(0., |elapsed| {
             if hidden {
@@ -370,27 +374,19 @@ fn worker(settings: Arc<Mutex<Settings>>, stats: Arc<Mutex<Stats>>, rx: mpsc::Re
             o.drive(
                 rate,
                 s.volume / 100. * if listen { 1. } else { envelope },
-                if camera.cabin && !listen {
-                    s.cabin_mix / 100.
-                } else {
-                    0.
-                },
+                if cabin { s.cabin_mix / 100. } else { 0. },
             );
         }
         let mut st = stats.lock();
         st.shifting = shifting && !hidden;
         st.shifts = shift.count;
-        st.cabin = camera.cabin;
-        st.camera_score = camera.score;
+        st.cabin = cabin;
         st.visible = if seen_hud.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
             visibility.visible
         } else {
             None
         };
         st.hud_score = st.visible.and(visibility.score);
-        if s.tab != 4 || seen_scene.is_none_or(|t| t.elapsed() > Duration::from_millis(600)) {
-            st.scene = None;
-        }
         st.reading = if hidden { None } else { reading };
         st.age_ms = age.map(|v| v.as_millis() as u64);
         st.late_audio = meter.late.load(Relaxed);

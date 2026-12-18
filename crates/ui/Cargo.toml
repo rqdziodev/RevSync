@@ -9,8 +9,9 @@ gpui-component="=0.5.1"
 image="0.25"
 tray-icon="0.21"
 raw-window-handle="0.6"
-windows-sys={version="0.61",features=["Win32_UI_WindowsAndMessaging"]}
+windows-sys={version="0.61",features=["Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_Threading"]}
 config={path="../config"}
 engine-core={path="../engine-core"}
 tracing-subscriber="0.3"
 rfd="0.15"
+
