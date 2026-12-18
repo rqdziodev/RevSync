@@ -5,58 +5,76 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RevSync • Dźwięk silnika do gier na Robloxie</title>
   <meta name="description" content="Pobierz RevSync na Windows i dopasuj własne nagranie silnika do obrotów w grze na Robloxie.">
+  <meta name="theme-color" content="#111415">
   <style>
     * { box-sizing: border-box }
+    :root { color-scheme: dark; --mint: #78ebbb; --line: #30383a; --muted: #a9b5b7 }
     body {
+      background: #101314;
+      color: #c8d0d1;
       margin: 0;
-      background: #111415;
-      color: #f5f5f3;
       font: 17px/1.6 "Segoe UI", system-ui, sans-serif;
     }
-    main { max-width: 716px; margin: clamp(34px, 8vh, 88px) auto 48px; padding: 0 24px }
-    header, h1, .actions, .download, #film { display: flex; align-items: center }
-    header { justify-content: space-between; gap: 24px }
-    header a { text-decoration: none; font-weight: 600; white-space: nowrap }
-    .signal { flex: 1; height: 32px; width: 0; color: #416458 }
-    h1 { margin: 0; gap: 13px; font-size: clamp(32px, 6vw, 40px); line-height: 1.2; letter-spacing: -2px }
-    h1 svg { width: .96em; color: #6de6b2 }
-    a { color: inherit; text-underline-offset: 4px }
-    a:hover { color: #6de6b2 }
-    summary:focus-visible, a:focus-visible { outline: 2px solid #fff; outline-offset: 5px }
-    header a, small { color: #adb0b2; font-size: 15px }
-    p { margin: 26px 0; color: #d3d5d5; font-size: clamp(18px, 3vw, 21px); line-height: 1.55 }
-    .actions { gap: 18px 26px; flex-wrap: wrap }
-    .download { background: #6de6b2; color: #10251c; padding: 13px 23px; gap: 10px; font-weight: 650; text-decoration: none; border-radius: 9px; transition: background-color .15s }
-    .download:hover { background: #92efc7; color: #10251c }
-    #film { gap: 9px; font-size: 16px }
-    #film[hidden] { display: none }
-    small { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: 14px }
-    section { margin-top: 38px; padding-top: 26px; border-top: 1px solid #363839 }
-    h2 { font-size: 23px; margin: 0 0 16px; letter-spacing: -.5px }
-    ol { color: #c1c4c6; margin: 0; padding: 0; list-style: none; counter-reset: step }
-    li { position: relative; padding-left: 43px; margin: 18px 0; counter-increment: step }
-    li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 27px; text-align: center; border-radius: 50%; background: #1c332c; color: #82eabd; font: 600 14px/27px "Segoe UI", sans-serif }
-    li, p { text-wrap: pretty; overflow-wrap: anywhere }
-    strong { color: #f5f5f3; font-weight: 600 }
-    .intro { margin: 0 0 26px; color: #c1c4c6; font-size: 1em }
-    header + p { margin: 36px 0 14px; color: #fafafa; font-size: clamp(25px, 4vw, 32px); line-height: 1.23; letter-spacing: -.9px; font-weight: 650; text-wrap: balance }
-    details[open] summary { color: #82eabd }
-    details { border-bottom: 1px solid #303233 }
-    summary { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 14px 0; cursor: pointer; list-style: none; font-weight: 600 }
+    main { max-width: 784px; padding: 0 28px; margin: clamp(36px, 8vh, 84px) auto 44px }
+    header, h1, .actions, .download, .meta, small, #film, footer, h2 { display: flex; align-items: center }
+    header { gap: 34px; margin-bottom: 26px }
+    h1, h2, strong { color: #f5f8f7 }
+    h1 { margin: 0; gap: 13px; font-size: 48px; letter-spacing: -2px; line-height: 1.15 }
+    h1 svg { width: .96em; color: var(--mint) }
+    .wave { flex: 1; min-width: 0; max-width: 312px; margin-left: auto }
+    h2 { font-size: 24px; letter-spacing: -.6px; margin: 0 0 20px; gap: 24px }
+    h2::after { content: ""; height: 1px; background: var(--line); flex: 1 }
+    p { margin: 0 0 14px; text-wrap: pretty }
+    header + p { color: #e8eded; font-size: 21px; line-height: 1.48; letter-spacing: -.22px }
+    a { color: var(--mint); text-underline-offset: 4px }
+    a:hover { color: #adffda }
+    summary:focus-visible, a:focus-visible { outline: 2px solid white; outline-offset: 4px }
+    kbd { font: 600 .9em Consolas, monospace; background: #24292b; color: white; border: 1px solid #495153; border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px }
+    .actions { margin: 28px 0 0; gap: 20px 22px; background: linear-gradient(115deg,#1c2c28,#181d1e 70%); border: 1px solid #30403c; border-radius: 14px; padding: 23px 24px 16px; flex-wrap: wrap }
+    .release-info { order: -1; flex: 1 }
+    .stats { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; width: 100%; border-top: 1px solid #35413f; padding-top: 14px; color: var(--muted); font-size: 14px }
+    summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; color: #dce5e3; font-weight: 600 }
+    summary:hover, details[open] summary { color: var(--mint) }
     summary::-webkit-details-marker { display: none }
-    summary::after { content: "+"; color: #6de6b2; font: 22px/1 monospace }
-    details[open] summary::after { content: "-" }
-    summary:hover { color: #6de6b2 }
-    details p { margin: 0 0 18px; color: #c1c4c6; font-size: 1em }
-    kbd { font: 600 .9em monospace; padding: 1px 5px; border: 1px solid #545759; border-radius: 4px; color: #fff }
-    @media (max-width: 480px) {
+    summary svg:first-child { color: var(--mint) }
+    details[open] .arrow { transform: rotate(180deg) }
+    #breakdown { margin: 8px 0 0; font-size: 14px }
+    .download { gap: 10px; padding: 14px 21px; background: var(--mint); color: #10251c; text-decoration: none; font-weight: 700; border-radius: 8px; transition: background .15s }
+    .download:hover { background: #9af4cc; color: #10251c }
+    .download:active { background: #5bd8a2 }
+    .meta { gap: 11px; font-size: 17px; font-variant-numeric: tabular-nums }
+    #version { color: #f6f9f9; font-weight: 700; font-size: 21px; letter-spacing: -.5px }
+    #size:not(:empty)::before { content: "·"; margin-right: 10px; color: #7e9690 }
+    small, footer, .releases { color: var(--muted); font-size: 14px }
+    small { gap: 8px; margin-top: 3px }
+    .releases { margin-left: auto; text-decoration-color: #536562 }
+    #film { gap: 9px; margin-top: 17px; width: fit-content; font-size: 16px }
+    #film[hidden] { display: none }
+    section { margin-top: 36px }
+    ol { margin: 0; padding: 0; list-style: none; counter-reset: step }
+    li { position: relative; counter-increment: step; padding-left: 46px; margin: 18px 0; text-wrap: pretty; overflow-wrap: anywhere }
+    li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; color: var(--mint); font: 600 15px/1.8 Consolas, monospace }
+    strong { font-weight: 600 }
+    footer { border-top: 1px solid var(--line); margin-top: 35px; padding-top: 20px; flex-wrap: wrap; gap: 6px; justify-content: space-between }
+    @media (max-width: 740px) {
+      .actions { justify-content: center; column-gap: 18px }
+      .stats { justify-content: space-between }
+    }
+    @media (max-width: 600px) {
       body { font-size: 16px }
-      .download { justify-content: center; width: 100% }
-      .actions { justify-content: center }
+      main { padding: 0 20px }
+      header { gap: 20px; margin-bottom: 20px }
+      h1 { font-size: 36px; gap: 10px }
+      header + p { font-size: 18px }
+      .actions { flex-direction: column; padding: 17px; gap: 12px; margin-top: 22px }
+      .stats { justify-content: center; font-size: 13px }
+      .releases { margin: 0; font-size: 13px }
+      #breakdown { text-align: center }
+      .download, .meta { justify-content: center; width: 100% }
       small { justify-content: center; font-size: 13px }
-      header { gap: 14px }
-      li { padding-left: 37px }
-      section { margin-top: 32px }
+      section { margin-top: 28px }
+      li { padding-left: 34px }
+      footer { flex-direction: column; align-items: flex-start }
     }
   </style>
 </head>
@@ -64,60 +82,143 @@
   <main>
     <header>
       <h1><svg viewBox="0 0 36 32" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M3 13v6m6-11v16m6-21v26m6-19v12m6-15v18m6-12v6"/></svg>RevSync</h1>
-      <svg class="signal" viewBox="0 0 400 32" preserveAspectRatio="none" aria-hidden="true">
-        <path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 15v2M7 15v2M12 15v2M17 15v2M22 15v2M27 15v2M32 15v2M37 15v2M42 15v2M47 15v2M52 15v2M57 15v2M62 15v2M67 15v2M72 15v2M77 15v2M82 15v2M87 15v2M92 15v2M97 14v4M102 14v4M107 15v2M112 10v12M117 14v4M122 11v10M127 6v20M132 15v2M137 4v24M142 7v18M147 14v4M152 1v30M157 12v8M162 10v12M167 5v22M172 15v2M177 8v16M182 10v12M187 14v4M192 7v18M197 13v6M202 12v8M207 9v14M212 15v2M217 11v10M222 12v8M227 15v2M232 11v10M237 14v4M242 14v4M247 12v8M252 15v2M257 13v6M262 13v6M267 15v2M272 11v10M277 14v4M282 14v4M287 11v10M292 15v2M297 13v6M302 14v4M307 15v2M312 15v2M317 15v2M322 15v2M327 15v2M332 15v2M337 15v2M342 15v2M347 15v2M352 15v2M357 15v2M362 15v2M367 15v2M372 15v2M377 15v2M382 15v2M387 15v2M392 15v2M397 15v2"/>
+      <svg class="wave" viewBox="0 0 312 44" aria-hidden="true">
+        <defs><linearGradient id="fade"><stop stop-color="#78ebbb" stop-opacity=".12"/><stop offset=".5" stop-color="#78ebbb"/><stop offset="1" stop-color="#78ebbb" stop-opacity=".12"/></linearGradient></defs>
+        <path d="M2 21v2M6 21v2M10 21v2M14 21v2M18 21v2M22 21v2M26 20v4M30 20v4M34 20v4M38 20v4M42 18v8M46 20v4M50 17v10M54 18v8M58 16v12M62 16v12M66 16v12M70 14v16M74 18v8M78 15v14M82 19v6M86 16v12M90 19v6M94 18v8M98 19v6M102 19v6M106 20v4M110 20v4M114 19v6M118 20v4M122 18v8M126 19v6M130 15v14M134 15v14M138 11v22M142 9v26M146 10v24M150 4v36M154 13v18M158 2v40M162 15v14M166 5v34M170 13v18M174 10v24M178 13v18M182 13v18M186 12v20M190 16v12M194 11v22M198 18v8M202 11v22M206 16v12M210 12v20M214 15v14M218 14v16M222 14v16M226 17v10M230 15v14M234 19v6M238 16v12M242 19v6M246 16v12M250 18v8M254 17v10M258 17v10M262 18v8M266 18v8M270 20v4M274 19v6M278 21v2M282 20v4M286 21v2M290 21v2M294 21v2M298 21v2M302 21v2M306 21v2M310 21v2" stroke="url(#fade)" stroke-width="2" stroke-linecap="round"/>
       </svg>
-      <a href="https://github.com/rqdziodev/RevSync">GitHub ↗</a>
     </header>
-
-    <p>Własny dźwięk silnika w grach na Robloxie</p>
-    <p class="intro">Wybierz nagranie silnika i wskaż obrotomierz na ekranie. RevSync dopasuje wysokość dźwięku do obrotów auta. Przy zmianie biegu przez chwilę utrzyma wyższy ton, a potem płynnie go obniży. Czas tego efektu ustawisz w zakładce <strong>Jazda</strong>.</p>
+    <p>RevSync dopasowuje dźwięk silnika do obrotów auta w grach na Robloxie. Wybierz własne nagranie i zaznacz obrotomierz na ekranie.</p>
+    <p>Przełączasz kamerę na widok z kabiny? Naciśnij <kbd>F6</kbd>, żeby lekko przytłumić silnik. Kolejne naciśnięcie przywróci brzmienie z zewnątrz.</p>
 
     <div class="actions">
-      <a class="download" href="https://github.com/rqdziodev/RevSync/releases/">
+      <a class="download" href="https://github.com/rqdziodev/RevSync/releases/latest/download/RevSync.exe" download="RevSync.exe">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
         Pobierz RevSync
       </a>
+      <div class="release-info">
+        <div class="meta" role="status" aria-atomic="true">
+          <span id="version">Najnowsze wydanie</span><span id="size"></span>
+        </div>
+        <small><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M0 2 7 1v6.5H0zm8-1L16 0v7.5H8zM0 8.5h7V15l-7-1zm8 0h8V16l-8-1z"/></svg>Windows 10 i 11 (64-bit) · Bez instalacji</small>
+      </div>
+      <div class="stats">
+        <details id="downloads" hidden>
+          <summary>
+            <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M3 14v-3m6 3V7m6 7V3"/></svg>
+            <span id="count"></span>
+            <svg class="arrow" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
+          </summary>
+          <p id="breakdown"></p>
+        </details>
+        <a class="releases" href="https://github.com/rqdziodev/RevSync/releases/">Wszystkie wydania ↗</a>
+      </div>
+    </div>
 
-      <!-- YOUTUBE: wklej link do filmu między cudzysłowy w href="" poniżej. -->
+    <!-- YOUTUBE: wklej link do filmu między cudzysłowy w href="" poniżej. -->
       <a id="film" href="" hidden target="_blank" rel="noopener noreferrer">
         <svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><rect y="1" width="20" height="14" rx="4" fill="#e52b31"/><path d="M8 5v6l5-3z" fill="white"/></svg>
         Zobacz na YouTube
       </a>
-    </div>
-    <small><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M0 2 7 1v6.5H0zm8-1L16 0v7.5H8zM0 8.5h7V15l-7-1zm8 0h8V16l-8-1z"/></svg>Windows 10 i 11 (64-bit) · Bez instalacji</small>
 
     <section>
-      <h2>Pierwsze uruchomienie</h2>
+      <h2>Jak zacząć?</h2>
       <ol>
-        <li>Na GitHubie w sekcji <strong>Assets</strong> najnowszego wydania pobierz plik z końcówką <strong>windows-x64.zip</strong>. Rozpakuj go i uruchom <strong>RevSync.exe</strong>.</li>
-        <li>W zakładce <strong>Biblioteka</strong> dodaj nagranie silnika w formacie WAV, MP3 lub OGG Vorbis. Wybierz fragment ze stałymi obrotami.</li>
-        <li>W <strong>Kalibracji</strong> wybierz okno gry. Zaznacz obrotomierz i ustaw skalę RPM lub wczytaj gotowy profil TXT. Dodaj gazu i sprawdź, czy odczyt w aplikacji zgadza się z licznikiem w grze.</li>
+        <li>Uruchom pobrany plik <strong>RevSync.exe</strong> i otwórz grę na Robloxie.</li>
+        <li>W <strong>Bibliotece</strong> dodaj nagranie silnika w formacie WAV, MP3 lub OGG Vorbis. Najlepiej sprawdzi się fragment ze stałymi obrotami.</li>
+        <li>W <strong>Kalibracji</strong> wybierz okno gry, zaznacz obrotomierz i ustaw zakres RPM. Jeśli masz gotowy profil, kliknij <strong>Wczytaj .txt</strong>.</li>
       </ol>
     </section>
-    <section>
-      <h2>Warto wiedzieć</h2>
-      <details>
-        <summary>Czy RevSync obsłuży mój licznik?</summary>
-        <p>Możesz użyć tarczy ze wskazówką, łuku lub paska. Jeśli na tarczy widzisz skalę 0-8 z oznaczeniem ×1000, ustaw zakres 0-8000 RPM. RevSync potrzebuje ruchomego wskaźnika, więc same cyfry na wyświetlaczu nie wystarczą.</p>
-      </details>
-      <details>
-        <summary>Jak dobrać dźwięk do auta?</summary>
-        <p>Dodaj kilka nagrań do biblioteki i porównaj je w trybie <strong>Odsłuch</strong>. Jeśli silnik w nagraniu pracował przy 3500 obr./min, ustaw <strong>Próbka · RPM</strong> na 3500. RevSync zapamięta tę wartość osobno dla każdego pliku.</p>
-      </details>
-      <details>
-        <summary>Jak przełączyć dźwięk po wejściu do kabiny?</summary>
-        <p>Po zmianie kamery w grze naciśnij <kbd>F6</kbd>. Silnik zabrzmi ciszej i łagodniej. Naciśnij klawisz ponownie, żeby wrócić do brzmienia z zewnątrz.</p>
-      </details>
-      <details>
-        <summary>Czy mogę wysłać znajomemu swoją kalibrację?</summary>
-        <p>W zakładce <strong>Kalibracja</strong> kliknij <strong>Zapisz .txt</strong> i wyślij plik znajomemu. Znajomy może wybrać własne nagranie i kliknąć <strong>Wczytaj .txt</strong>. Profil zawiera ustawienia licznika i RPM. Nagranie zostaje na Twoim komputerze.</p>
-      </details>
-    </section>
+
+    <footer>
+      RevSync jest w całości open source. <a href="https://github.com/rqdziodev/RevSync">Kod źródłowy na GitHubie ↗</a>
+    </footer>
   </main>
   <script>
     const film = document.getElementById('film');
     film.hidden = !film.getAttribute('href').trim();
+
+    async function showLatestRelease() {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6500);
+      try {
+        const response = await fetch('https://api.github.com/repos/rqdziodev/RevSync/releases/latest', {
+          signal: controller.signal,
+          headers: { Accept: 'application/vnd.github+json' }
+        });
+        if (!response.ok) return;
+        const release = await response.json();
+        const tag = release.tag_name?.trim();
+        if (!tag) return;
+        const file = release.assets?.find(asset => asset.name === 'RevSync.exe');
+        const version = document.getElementById('version');
+        if (!file) {
+          version.textContent = 'Brak pliku RevSync.exe';
+          const button = document.querySelector('.download');
+          button.href = 'https://github.com/rqdziodev/RevSync/releases/latest';
+          button.removeAttribute('download');
+          button.textContent = 'Zobacz wydanie';
+          return;
+        }
+        version.textContent = /^\d/.test(tag) ? 'v' + tag : tag;
+        if (Number.isSafeInteger(file.size) && file.size > 0) {
+          const mb = (file.size / 1000000).toLocaleString('pl-PL', {
+            minimumFractionDigits: 2, maximumFractionDigits: 2
+          });
+          document.getElementById('size').textContent = mb + ' MB';
+        }
+      } catch {
+        // Bez danych API nadal działa bezpośredni link do najnowszego pliku.
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    const number = new Intl.NumberFormat('pl-PL');
+    const forms = new Intl.PluralRules('pl-PL');
+    function showCounts({program, source, other}) {
+      const total = program + source + other;
+      const noun = {one: 'pobranie', few: 'pobrania', many: 'pobrań'}[forms.select(total)];
+      document.getElementById('count').textContent = number.format(total) + ' ' + noun + ' łącznie';
+      const parts = ['Program: ' + number.format(program), 'Kod źródłowy: ' + number.format(source)];
+      if (other) parts.push('Pozostałe pliki: ' + number.format(other));
+      document.getElementById('breakdown').textContent = parts.join(' · ');
+      document.getElementById('downloads').hidden = false;
+    }
+
+    async function showAllDownloads() {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      try {
+        const counts = {program: 0, source: 0, other: 0};
+        const seen = new Set();
+        for (let page = 1; ; page++) {
+          const url = 'https://api.github.com/repos/rqdziodev/RevSync/releases?per_page=100&page=' + page;
+          const response = await fetch(url, {signal: controller.signal});
+          if (!response.ok) return;
+          const releases = await response.json();
+          if (!Array.isArray(releases)) return;
+          for (const release of releases) {
+            if (release.draft) continue;
+            for (const file of release.assets) {
+              if (seen.has(file.id)) continue;
+              seen.add(file.id);
+              if (!Number.isSafeInteger(file.download_count) || file.download_count < 0) return;
+              const kind = /\.(exe|msi)$|windows[-_]x64\.zip$/i.test(file.name) ? 'program'
+                : /source.*\.(zip|tar\.gz)$/i.test(file.name) ? 'source' : 'other';
+              counts[kind] += file.download_count;
+            }
+          }
+          if (releases.length < 100) break;
+        }
+        showCounts(counts);
+      } catch {
+        // Nie wyświetlaj zera ani częściowej sumy, jeśli GitHub nie odpowie.
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    showLatestRelease();
+    showAllDownloads();
   </script>
 </body>
 </html>
