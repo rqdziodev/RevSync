@@ -1,5 +1,7 @@
 # RevSync
 
+## WSPÓŁTWORZONE Z CHATGPT/CODEX
+
 **Dźwięk silnika, który podąża za obrotami w grach samochodowych na Robloxie.**
 
 RevSync obserwuje obrotomierz na ekranie i dopasowuje do niego brzmienie silnika. Kiedy dodajesz gazu, dźwięk staje się wyższy, a po zmianie biegu opada razem z obrotami. Możesz jeździć z wbudowanym dźwiękiem R4 albo wgrać własne nagranie.
